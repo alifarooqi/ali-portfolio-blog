@@ -62,6 +62,14 @@ The `medium-feed-refresh` skill (and its `.github/workflows/refresh-medium-feed.
 ### Theming (dark mode)
 Dark mode is class-based via a `.dark` class on `<html>`. `app/ThemeInitializerScript.tsx` runs `beforeInteractive` to set the class from `localStorage` / `prefers-color-scheme` (prevents flash of wrong theme). The Menu toggle flips it and persists to `localStorage`. Colors are CSS custom properties in `app/global.css` (`:root` and `.dark` blocks).
 
+### Motion and transitions
+Two independent layers, deliberately kept apart:
+
+- **Scroll effects** — `app/components/animaiton/scroll-effects.scss`, imported once from `layout.tsx`. Uses native CSS scroll timelines (`animation-timeline: view()` / `scroll()`), so it runs off the main thread and needs no JS. Every rule sits inside **both** `@media (prefers-reduced-motion: no-preference)` and `@supports (animation-timeline: view())`; content is authored at its final state, so a browser failing either gate renders a complete, static page with no flash and no layout shift. Only `opacity`/`transform` are animated. Targets: `.section-header`, the hero wrappers, `.blog-card`, and `.blog-post-section`'s `.title` / `.about-writer` (that last class exists purely as the animation hook — don't remove it).
+- **Page transitions** — `app/components/PageTransition/`. A full-bleed panel covers the viewport on internal navigation, then lifts, so the App Router's swap is hidden and no exit animation is needed. A single capture-phase `click` listener decides eligibility via `lib/pageTransition.ts` (`isInternalNavLink`) — it never calls `preventDefault`, so Next's `<Link>` navigates exactly as before. Reduced motion unmounts the whole state machine rather than hiding it.
+
+Do **not** swap the overlay for React's `<ViewTransition>`: the project is pinned to React 19.2, and a page-wide `::view-transition` capture would snapshot the WebGL shader background and custom cursor.
+
 ### Styling
 Tailwind v4 (alpha) is configured via `@import "tailwindcss"` in `app/global.css` plus `@tailwindcss/postcss`; the dark variant is declared with `@custom-variant dark (&:where(.dark, .dark *))`. SCSS is also used — most components ship a co-located `.scss` file imported next to the component. Tailwind utilities and component-scoped SCSS coexist; follow whichever pattern the file you're editing already uses.
 
@@ -72,8 +80,8 @@ Tailwind v4 (alpha) is configured via `@import "tailwindcss"` in `app/global.css
 
 ### Testing
 Two layers, sized for a portfolio (no broad component / snapshot coverage):
-- **Unit (Vitest)** — `*.test.ts` co-located with the code. Covers pure logic only: `formatDate` (`app/blog/utils.test.ts`), the Medium sanitizer (`lib/sanitize.test.ts`), and the Medium runtime (`lib/medium.test.ts`, which mocks the static `medium-list.json` import and the `fs/promises.readFile` calls — that's how the index/per-post file split is testable without touching disk). Uses `vi.useFakeTimers` + `process.env.TZ="UTC"` for stable date tests.
-- **E2e (Playwright)** — `tests/e2e/smoke.spec.ts`. Runs against `next build && next start` on `:3000` (matches what Vercel ships). Four flows: home sections render, `/blog` → first post, theme toggle flips `dark` on `<html>`, `/no-such-page` → 404. The webServer config boots the prod server automatically; `reuseExistingServer: true` locally so a stray `next start` doesn't trip it.
+- **Unit (Vitest)** — `*.test.ts` co-located with the code. Covers pure logic only: `formatDate` (`app/blog/utils.test.ts`), the Medium sanitizer (`lib/sanitize.test.ts`), the Medium runtime (`lib/medium.test.ts`, which mocks the static `medium-list.json` import and the `fs/promises.readFile` calls — that's how the index/per-post file split is testable without touching disk), and the page-transition link predicate (`lib/pageTransition.test.ts`). Uses `vi.useFakeTimers` + `process.env.TZ="UTC"` for stable date tests.
+- **E2e (Playwright)** — `tests/e2e/smoke.spec.ts`. Runs against `next build && next start` on `:3000` (matches what Vercel ships). Flows: home sections render, `/blog` → first post, theme toggle flips `dark` on `<html>`, `/no-such-page` → 404, the page-transition cover appears and always returns to idle, hash links are left alone, and reduced motion disables both the cover and the scroll effects. The webServer config boots the prod server automatically; `reuseExistingServer: true` locally so a stray `next start` doesn't trip it. `test.use` for reduced motion goes through `contextOptions` — Playwright 1.61 doesn't expose `reducedMotion` as a top-level key.
 - The runtime (`lib/medium.ts`) does no network I/O — it reads `lib/medium-list.json` (static import) and `lib/posts-data/<slug>.json` (fs.readFile). E2e's no-unexpected-console-errors check accepts only asset 404s and `_vercel` script refusals; anything else fails the test.
 - E2E's blog-index test handles the empty-snapshot case (`lib/medium-list.json` has `posts: []`) by asserting the index page renders without errors and skipping the post-navigation half. With any posts committed, the full flow is exercised.
 

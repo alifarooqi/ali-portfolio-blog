@@ -74,7 +74,7 @@ app/
 ├── sitemap.ts, robots.ts       # SEO routes
 ├── layout.tsx, page.tsx        # Root layout + home page
 └── global.css                  # Tailwind v4 + theme tokens
-lib/                            # Pure helpers (medium, sanitize, revalidate, scrollToSection, lenis, sound)
+lib/                            # Pure helpers (medium, sanitize, revalidate, scrollToSection, lenis, sound, pageTransition)
 tests/e2e/                      # Playwright smoke tests
 .agents/skills/                 # Claude Code skills for common tasks
 ```

@@ -16,8 +16,10 @@ const mediumLink = CommonConfig.social.find((s) => s.iconKey === "medium")?.link
 export default function AboutWriter({ link }: Props) {
   const mediumHref = link ?? mediumLink;
 
+  // `about-writer` is the hook for the scroll-rise reveal in
+  // app/components/animaiton/scroll-effects.scss.
   return (
-    <div className="mt-16 border-t pt-10 flex flex-col md:flex-row items-center gap-6">
+    <div className="about-writer mt-16 border-t pt-10 flex flex-col md:flex-row items-center gap-6">
       {/* Avatar */}
       <Image
         src={CommonConfig.avatarImage}
