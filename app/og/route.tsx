@@ -1,6 +1,7 @@
 import { ImageResponse } from "next/og";
 import CommonConfig from "@/app/config/CommonConfig";
 import { REVALIDATE_INTERVAL_SECONDS } from "@/lib/revalidate";
+import { signatureAspectRatio } from "@/lib/signature";
 
 // Dynamic OG card generator. Renders a branded dark card (matches the site's
 // sci-fi aesthetic) with the signature SVG, the page/post title, and a name +
@@ -51,11 +52,20 @@ export function GET(request: Request) {
       >
         {/* Signature glyph — the strongest piece of visual identity.
             Empty signaturePathD skips the SVG so the layout doesn't reserve
-            space for an invisible glyph. Matches TopSection's behavior. */}
+            space for an invisible glyph. Matches TopSection's behavior.
+
+            Filled, not stroked: this site's signature is a filled glyph, and
+            stroking its closed subpaths renders hollow double-line letters.
+            Height is fixed and width follows the viewBox ratio, so exports of
+            any proportions keep the same footprint on the card. */}
         {CommonConfig.signature.signaturePathD && (
           <svg
             viewBox={CommonConfig.signature.viewBox}
-            style={{ width: 220, height: 185, marginBottom: 20 }}
+            style={{
+              height: 180,
+              width: Math.round(180 * signatureAspectRatio(CommonConfig.signature.viewBox)),
+              marginBottom: 20,
+            }}
           >
             <path d={CommonConfig.signature.signaturePathD} fill="#7fb2ff" />
           </svg>

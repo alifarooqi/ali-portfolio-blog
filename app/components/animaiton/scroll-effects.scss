@@ -1,0 +1,117 @@
+// Cross-cutting, dependency-free scroll effects.
+//
+// Two layers of progressive enhancement guard every rule below:
+//   1. @media (prefers-reduced-motion: no-preference) — motion-sensitive
+//      visitors get the static page.
+//   2. @supports (animation-timeline: view()) — browsers without scroll
+//      timelines (Safari < 26, Firefox < 159) get the static page too.
+//
+// Content is authored at its FINAL state and the animation is purely
+// additive, so failing either gate renders a complete page with no flash and
+// no layout shift. Only `opacity` and `transform` are animated, which keeps
+// the work on the compositor and leaves the WebGL shader background its
+// main-thread budget.
+//
+// These selectors live here rather than in each component's co-located .scss
+// because they are one capability with one gate; duplicating the @supports
+// wrapper across four files invites drift.
+
+@keyframes scroll-rise {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+// Used for elements leaving the top of the viewport. Deliberately shallow:
+// receding to 45% still leaves the copy legible if it is briefly on screen.
+@keyframes scroll-recede {
+  to {
+    opacity: 0.45;
+    transform: translate3d(0, -28px, 0);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    // --- Home: section headers ------------------------------------------
+    // Scoped to the header, never the section: `.section-active` already
+    // applies `transform: translateY(-5px) !important` to `.section`, so
+    // animating the parent would fight it.
+    .section-wrapper .section-header {
+      animation: scroll-rise linear both;
+      animation-timeline: view();
+      animation-range: entry 10% cover 35%;
+    }
+
+    // --- Home: the hero recedes as it scrolls away ------------------------
+    // Wrappers only. `.intro__name` carries a cursor-driven font-weight
+    // spring and `.avatar`/`#signature-path` run their own load-time
+    // animations; touching those elements would collide.
+    .top-section .signature,
+    .top-section .intro,
+    .top-section .social {
+      animation: scroll-recede linear both;
+      animation-timeline: scroll(root block);
+      animation-range: 0 60vh;
+    }
+
+    // --- Blog index: cards rise in, staggered across the grid -------------
+    // The end of the range sits early in the card's travel so anything
+    // meaningfully on screen at load is already opaque — the reveal is for
+    // cards you scroll down to, not a permanently ghosted second row.
+    .blog-section .blog-card {
+      animation: scroll-rise linear both;
+      animation-timeline: view();
+      animation-range: entry 0% cover 24%;
+    }
+
+    // Cards in a row share an entry point, so the stagger comes from shifting
+    // each card's own range slightly later. Capped at 8: further cards simply
+    // share the last offset rather than cascading off the end of the page.
+    @for $i from 1 through 8 {
+      // Built as percentage values rather than `#{$n}%`: Sass parses a bare
+      // `%` after an interpolation in a space-separated list as the modulo
+      // operator ("Undefined operation 14 % cover").
+      $start: ($i * 2) * 1%;
+      $end: (24 + $i * 2) * 1%;
+
+      .blog-section .blog-card:nth-child(#{$i}) {
+        animation-range: entry $start cover $end;
+      }
+    }
+
+    // --- Blog post: title recedes, writer bio arrives ---------------------
+    .blog-post-section .title {
+      animation: scroll-recede linear both;
+      animation-timeline: scroll(root block);
+      animation-range: 0 45vh;
+    }
+
+    .blog-post-section .about-writer {
+      animation: scroll-rise linear both;
+      animation-timeline: view();
+      animation-range: entry 5% cover 30%;
+    }
+  }
+}
+
+// Printing an article must never capture a mid-animation opacity, and print
+// stylesheets reconstruct the page at a different viewport anyway.
+@media print {
+  .section-header,
+  .top-section .signature,
+  .top-section .intro,
+  .top-section .social,
+  .blog-card,
+  .blog-post-section .title,
+  .blog-post-section .about-writer {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+}

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef } from "react";
+import React, { useRef } from "react";
 import Image from "next/image";
 import { TypeAnimation } from "react-type-animation";
 import { motion, useMotionValue, useSpring } from "motion/react";
@@ -19,7 +19,6 @@ const WEIGHT_MIN = 300;
 const WEIGHT_MAX = 800;
 
 const TopSection: React.FC = () => {
-  const pathRef = useRef<SVGPathElement | null>(null);
   const nameRef = useRef<HTMLHeadingElement | null>(null);
 
   const enabled = useCursorMotionGate();
@@ -27,21 +26,8 @@ const TopSection: React.FC = () => {
   const weight = useMotionValue(WEIGHT_REST);
   const weightSpring = useSpring(weight, { stiffness: 150, damping: 20, mass: 0.4 });
 
-  useEffect(() => {
-    const pathElement = pathRef.current;
-    if (pathElement && CommonConfig.signature?.viewBox) {
-      const signatureLength = pathElement.getTotalLength();
-      pathElement.setAttribute("stroke-dasharray", signatureLength.toString());
-      pathElement.setAttribute("stroke-dashoffset", signatureLength.toString());
-
-      const viewBoxCoords = CommonConfig.signature.viewBox
-        .split(" ")
-        .map((val) => parseInt(val, 10));
-      if (viewBoxCoords.length > 0) {
-        pathElement.setAttribute("stroke-width", (Math.max(...viewBoxCoords) / 100).toString());
-      }
-    }
-  }, []);
+  // The signature is a filled glyph, so there is no stroke to dash-animate.
+  // Its entrance is handled in CSS (see #signature-path in TopSection.scss).
 
   const handlePointerMove = (e: React.PointerEvent<HTMLHeadingElement>) => {
     const el = nameRef.current;
@@ -76,10 +62,8 @@ const TopSection: React.FC = () => {
         {CommonConfig.signature.signaturePathD && (
           <svg viewBox={CommonConfig.signature.viewBox} aria-hidden="true">
             <path
-              ref={pathRef}
               id="signature-path"
-              stroke="var(--text-primary)"
-              fill="none"
+              fill="var(--text-primary)"
               d={CommonConfig.signature.signaturePathD}
             />
           </svg>
