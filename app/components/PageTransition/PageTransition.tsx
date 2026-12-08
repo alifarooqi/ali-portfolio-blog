@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { isInternalNavLink, normalizePath } from "@/lib/pageTransition";
+import { signatureStrokeWidth } from "@/lib/signature";
 import { usePrefersReducedMotion } from "@/app/components/animaiton/usePrefersReducedMotion";
 import CommonConfig from "@/app/config/CommonConfig";
 import "./PageTransition.scss";
@@ -33,6 +34,13 @@ function deriveMonogram(name: string): string {
 }
 
 const MONOGRAM = deriveMonogram(CommonConfig.name);
+
+// The signature is this template's only brand mark, so it doubles as the cover
+// logo: a configured signature path is drawn tinted to the brand colour, and
+// the monogram stands in when it isn't set. Both are resolved once at module
+// scope — they come from static config and never change at runtime.
+const SIGNATURE = CommonConfig.signature;
+const SIGNATURE_STROKE_WIDTH = signatureStrokeWidth(SIGNATURE.viewBox);
 
 /**
  * Full-bleed panel that covers the viewport while an internal navigation is
@@ -176,7 +184,24 @@ function TransitionLayer() {
       aria-hidden="true"
       data-testid="page-transition"
     >
-      <span className="page-transition__mark">{MONOGRAM}</span>
+      {SIGNATURE.signaturePathD ? (
+        // Stroke + currentColor rather than a mapping/filter: the path is the
+        // same mark the hero draws, and `color` on the wrapper is the brand
+        // token, so the tint stays theme-aware for free.
+        <svg
+          className="page-transition__logo"
+          viewBox={SIGNATURE.viewBox}
+          fill="none"
+        >
+          <path
+            d={SIGNATURE.signaturePathD}
+            stroke="currentColor"
+            strokeWidth={SIGNATURE_STROKE_WIDTH}
+          />
+        </svg>
+      ) : (
+        <span className="page-transition__mark">{MONOGRAM}</span>
+      )}
       <span className="page-transition__rule" />
     </div>
   );

@@ -57,15 +57,27 @@
     background: linear-gradient(90deg, var(--brand-color), var(--brand-color-ink));
   }
 
-  // Any non-idle phase makes the panel visible. The mark and rule animations
-  // are declared for all three together so the phase change from `covering`
-  // to `holding` doesn't cancel them mid-flight and snap.
+  // Signature-as-logo. Sized by height so exports of any aspect ratio sit at
+  // the same optical weight, with the width following the viewBox ratio.
+  &__logo {
+    height: clamp(3.5rem, 9vh, 6rem);
+    width: auto;
+    max-width: min(72vw, 18rem);
+    // The path strokes with `currentColor`, so this is the brand tint.
+    color: var(--brand-color);
+    opacity: 0;
+  }
+
+  // Any non-idle phase makes the panel visible. The mark/logo and rule
+  // animations are declared for all three phases together so the change from
+  // `covering` to `holding` doesn't cancel them mid-flight and snap.
   &--covering,
   &--holding,
   &--lifting {
     visibility: visible;
 
-    .page-transition__mark {
+    .page-transition__mark,
+    .page-transition__logo {
       animation: page-transition-mark 360ms ease-out 120ms forwards;
     }
 
