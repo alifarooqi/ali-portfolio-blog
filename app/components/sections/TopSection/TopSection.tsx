@@ -9,6 +9,7 @@ import CircleButton from "../../CircleButton/CircleButton";
 import Magnetic from "../../Magnetic/Magnetic";
 import { useCursorMotionGate } from "../../animaiton/useCursorMotionGate";
 import { scrollToSection } from "@/lib/scrollToSection";
+import { signatureStrokeWidth } from "@/lib/signature";
 import CommonConfig from "../../../config/CommonConfig";
 import { getIcon, IconKey } from "../../icons/Icons";
 import "./TopSection.scss";
@@ -33,13 +34,6 @@ const TopSection: React.FC = () => {
       const signatureLength = pathElement.getTotalLength();
       pathElement.setAttribute("stroke-dasharray", signatureLength.toString());
       pathElement.setAttribute("stroke-dashoffset", signatureLength.toString());
-
-      const viewBoxCoords = CommonConfig.signature.viewBox
-        .split(" ")
-        .map((val) => parseInt(val, 10));
-      if (viewBoxCoords.length > 0) {
-        pathElement.setAttribute("stroke-width", (Math.max(...viewBoxCoords) / 100).toString());
-      }
     }
   }, []);
 
@@ -80,6 +74,9 @@ const TopSection: React.FC = () => {
               id="signature-path"
               stroke="var(--text-primary)"
               fill="none"
+              strokeWidth={signatureStrokeWidth(CommonConfig.signature.viewBox)}
+              strokeLinecap="round"
+              strokeLinejoin="round"
               d={CommonConfig.signature.signaturePathD}
             />
           </svg>
