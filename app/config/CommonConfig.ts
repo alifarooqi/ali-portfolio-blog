@@ -8,9 +8,15 @@ interface SocialLink {
 
 interface SignatureConfig {
   viewBox: string;
-  /** Empty string disables the SVG signature — TopSection and the OG card
-   *  skip rendering it. Leave blank unless you've exported an SVG path of
-   *  your signature. */
+  /** SVG path for the signature mark.
+   *
+   *  Rendered as a **single stroked line**, not a filled glyph: the hero draws
+   *  it on, the page-transition cover and the OG card reuse it. The template
+   *  ships a sample flourish so the layout has a mark out of the box; replace
+   *  it with your own export (and update `viewBox` to match).
+   *
+   *  Empty string disables the SVG entirely — the hero and OG card skip it, and
+   *  the transition cover falls back to a monogram. */
   signaturePathD: string;
 }
 
@@ -28,8 +34,9 @@ interface CommonConfigType {
   heroImage: string;
   heroImageAlt: string;
 
-  // Signature SVG (optional). TopSection animates the stroke-dasharray on this
-  // path; if `signaturePathD` is empty, the signature is not rendered.
+  // Signature mark (optional). Treated as a single stroked path — the hero
+  // animates it drawing on, and the transition cover + OG card reuse it. Ships
+  // with a sample flourish; see SignatureConfig above for how to replace it.
   signature: SignatureConfig;
 
   // Typewriter taglines in the hero. Each is shown for ~2s, then the next.
@@ -83,8 +90,11 @@ const CommonConfig: CommonConfigType = {
   heroImageAlt: "Your portrait",
 
   signature: {
-    viewBox: "0 0 434 365",
-    signaturePathD: "",
+    // Sample flourish (path D from a candidate comparison, not a real
+    // signature). Replace with your own export and matching viewBox.
+    viewBox: "0 0 600 240",
+    signaturePathD:
+      "M40 178C52 148 62 106 72 70C78 48 92 44 94 62C96 86 80 120 68 140C58 158 52 172 62 180C76 190 104 172 122 148C138 126 150 92 158 66C164 46 176 44 178 62C180 86 166 122 156 144C148 164 154 176 168 172C186 166 202 142 216 116C226 96 238 88 246 96C254 104 250 122 240 140C230 158 228 170 242 172C260 174 282 154 302 134C326 110 354 98 386 102C416 106 440 118 468 120C496 122 520 114 544 106M108 202C202 218 330 212 452 196C486 191 512 192 538 184",
   },
 
   taglines: ["Software Engineer", "Open Source Contributor", "Tech Enthusiast"],

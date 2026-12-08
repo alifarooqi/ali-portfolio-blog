@@ -34,11 +34,6 @@ const TopSection: React.FC = () => {
       const signatureLength = pathElement.getTotalLength();
       pathElement.setAttribute("stroke-dasharray", signatureLength.toString());
       pathElement.setAttribute("stroke-dashoffset", signatureLength.toString());
-      // Shared with the page-transition cover so the two can't drift.
-      pathElement.setAttribute(
-        "stroke-width",
-        signatureStrokeWidth(CommonConfig.signature.viewBox).toString()
-      );
     }
   }, []);
 
@@ -79,6 +74,9 @@ const TopSection: React.FC = () => {
               id="signature-path"
               stroke="var(--text-primary)"
               fill="none"
+              strokeWidth={signatureStrokeWidth(CommonConfig.signature.viewBox)}
+              strokeLinecap="round"
+              strokeLinejoin="round"
               d={CommonConfig.signature.signaturePathD}
             />
           </svg>

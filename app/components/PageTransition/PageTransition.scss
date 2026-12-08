@@ -17,7 +17,6 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 1rem;
 
   // A transition masks the route swap; it must never swallow a click or delay
   // navigation. The page underneath stays fully interactive.
@@ -50,7 +49,18 @@
     opacity: 0;
   }
 
+  // Shrink-wraps the mark so a child can inherit its width.
+  &__content {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: clamp(0.9rem, 2vh, 1.4rem);
+  }
+
   &__rule {
+    // Monogram only — the signature already ends in an underline flourish, so
+    // pairing the two read as a double rule. Animates to 100% of `__content`,
+    // i.e. exactly the monogram's width.
     width: 0;
     height: 2px;
     border-radius: 999px;
@@ -60,9 +70,9 @@
   // Signature-as-logo. Sized by height so exports of any aspect ratio sit at
   // the same optical weight, with the width following the viewBox ratio.
   &__logo {
-    height: clamp(3.5rem, 9vh, 6rem);
+    height: clamp(4.5rem, 12vh, 7.5rem);
     width: auto;
-    max-width: min(72vw, 18rem);
+    max-width: min(72vw, 20rem);
     // The path strokes with `currentColor`, so this is the brand tint.
     color: var(--brand-color);
     opacity: 0;
@@ -128,7 +138,7 @@
 
 @keyframes page-transition-rule {
   to {
-    width: 3.5rem;
+    width: 100%;
   }
 }
 

@@ -206,6 +206,32 @@ test.describe("page transition", () => {
     // The hash navigation appends a fragment but stays on the same document.
     expect(new URL(page.url()).pathname).toBe("/");
   });
+
+  test("history back is covered too", async ({ page }) => {
+    await page.goto("/");
+    await page.locator('.intro__actions a[href="/blog"]').click();
+    await expect(page).toHaveURL(/\/blog$/);
+
+    const cover = page.locator('[data-testid="page-transition"]');
+    // Wait out the click-initiated cover before pressing Back.
+    await expect(cover).toHaveClass(/page-transition--idle/, { timeout: 5000 });
+
+    // `popstate` goes straight to `holding` — there is no covering phase.
+    const sawCover = page.waitForFunction(
+      () =>
+        document
+          .querySelector('[data-testid="page-transition"]')
+          ?.className.includes("--holding") ?? false,
+      undefined,
+      { timeout: 5000 }
+    );
+
+    await page.goBack();
+
+    await sawCover;
+    expect(new URL(page.url()).pathname).toBe("/");
+    await expect(cover).toHaveClass(/page-transition--idle/, { timeout: 5000 });
+  });
 });
 
 test.describe("prefers-reduced-motion", () => {

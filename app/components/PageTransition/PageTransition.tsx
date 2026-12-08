@@ -16,6 +16,9 @@ const COVER_MS = 280;
 const MIN_HOLD_MS = 220;
 // How long the panel takes to lift away and reveal the destination.
 const LIFT_MS = 320;
+// Back/forward has no load to wait for — the browser has already committed the
+// history move — so the panel simply holds for a fixed beat.
+const HISTORY_HOLD_MS = 340;
 // Belt-and-braces: if navigation never lands (offline, aborted, same-route),
 // the cover must not strand itself over the page.
 const SAFETY_MS = 3000;
@@ -79,6 +82,13 @@ function TransitionLayer() {
   // move the overlay.
   const tokenRef = useRef(0);
   const timersRef = useRef<number[]>([]);
+  // True while any cover is in flight, whether click- or history-initiated.
+  // A ref rather than state because the guards run inside native event
+  // handlers, where a state value would be stale.
+  const activeRef = useRef(false);
+  // Last settled pathname, used to tell a real route change from a hash-only
+  // history move.
+  const lastPathRef = useRef(normalizePath(pathname));
 
   const clearTimers = useCallback(() => {
     timersRef.current.forEach((id) => window.clearTimeout(id));
@@ -98,6 +108,7 @@ function TransitionLayer() {
       if (tokenRef.current !== token) return;
       clearTimers();
       pendingRef.current = null;
+      activeRef.current = false;
       setPhase("idle");
     },
     [clearTimers]
@@ -113,12 +124,23 @@ function TransitionLayer() {
     [clearTimers, finish, schedule]
   );
 
+  // Back/forward. The destination is already on screen by the time we hear
+  // about it, so this goes straight to `holding` — a slide-in would play over
+  // the new page and read as a glitch rather than a transition.
+  const beginHistoryCover = useCallback(() => {
+    const token = ++tokenRef.current;
+    clearTimers();
+    activeRef.current = true;
+    setPhase("holding");
+    schedule(HISTORY_HOLD_MS, () => lift(token), token);
+  }, [clearTimers, lift, schedule]);
+
   // Detect navigation intent and start covering.
   useEffect(() => {
     const onClick = (event: MouseEvent) => {
       // A transition is already in flight; let it finish rather than
       // restarting mid-cover.
-      if (pendingRef.current !== null) return;
+      if (activeRef.current) return;
 
       const target = event.target;
       if (!(target instanceof Element)) return;
@@ -147,6 +169,7 @@ function TransitionLayer() {
 
       const token = ++tokenRef.current;
       clearTimers();
+      activeRef.current = true;
       pendingRef.current = destination;
       coveredAtRef.current = Date.now();
       setPhase("covering");
@@ -175,6 +198,30 @@ function TransitionLayer() {
     schedule(remaining, () => lift(token), token);
   }, [pathname, lift, schedule]);
 
+  // Browser back/forward. `popstate` is the only signal for a history move and
+  // it is emphatically not a click, so the listener above never sees it.
+  useEffect(() => {
+    const onPopState = () => {
+      if (activeRef.current) return;
+
+      // Hash-only history moves stay on the same document; covering them would
+      // flash the panel for an in-page jump.
+      if (normalizePath(window.location.pathname) === lastPathRef.current) return;
+
+      beginHistoryCover();
+    };
+
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [beginHistoryCover]);
+
+  // Keep the settled pathname current so the handler above can tell a route
+  // change from a hash-only move. This runs after the router commits, which is
+  // exactly the ordering `popstate` relies on.
+  useEffect(() => {
+    lastPathRef.current = normalizePath(pathname);
+  }, [pathname]);
+
   // Drop pending timers if the component is torn down mid-transition.
   useEffect(() => clearTimers, [clearTimers]);
 
@@ -184,25 +231,35 @@ function TransitionLayer() {
       aria-hidden="true"
       data-testid="page-transition"
     >
-      {SIGNATURE.signaturePathD ? (
-        // Stroke + currentColor rather than a mapping/filter: the path is the
-        // same mark the hero draws, and `color` on the wrapper is the brand
-        // token, so the tint stays theme-aware for free.
-        <svg
-          className="page-transition__logo"
-          viewBox={SIGNATURE.viewBox}
-          fill="none"
-        >
-          <path
-            d={SIGNATURE.signaturePathD}
-            stroke="currentColor"
-            strokeWidth={SIGNATURE_STROKE_WIDTH}
-          />
-        </svg>
-      ) : (
-        <span className="page-transition__mark">{MONOGRAM}</span>
-      )}
-      <span className="page-transition__rule" />
+      {/* Shrink-wraps the mark so the rule below can match its width exactly,
+          rather than being a fixed tick that only suits one of the two marks. */}
+      <span className="page-transition__content">
+        {SIGNATURE.signaturePathD ? (
+          // Stroke + currentColor rather than a mask/filter: the path is the
+          // same mark the hero draws, and `color` on the wrapper is the brand
+          // token, so the tint stays theme-aware for free.
+          <svg
+            className="page-transition__logo"
+            viewBox={SIGNATURE.viewBox}
+            fill="none"
+          >
+            <path
+              d={SIGNATURE.signaturePathD}
+              stroke="currentColor"
+              strokeWidth={SIGNATURE_STROKE_WIDTH}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        ) : (
+          <>
+            <span className="page-transition__mark">{MONOGRAM}</span>
+            {/* Only with the monogram: the signature carries its own underline
+                flourish, and stacking the rule under it read as a double line. */}
+            <span className="page-transition__rule" />
+          </>
+        )}
+      </span>
     </div>
   );
 }
