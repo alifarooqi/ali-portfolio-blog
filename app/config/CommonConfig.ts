@@ -8,9 +8,16 @@ interface SocialLink {
 
 interface SignatureConfig {
   viewBox: string;
-  /** Empty string disables the SVG signature — TopSection and the OG card
-   *  skip rendering it. Leave blank unless you've exported an SVG path of
-   *  your signature. */
+  /** SVG path for the signature mark.
+   *
+   *  This site ships a real signature exported as a **filled glyph** (the
+   *  letterforms are closed outlines), so every surface paints it with `fill`
+   *  rather than `stroke`. Stroking these subpaths renders hollow double-line
+   *  letters. The template's sample flourish is stroke-style by contrast; see
+   *  the upstream `SignatureConfig` docs if this is ever swapped back.
+   *
+   *  Empty string disables the SVG entirely — the hero and OG card skip it, and
+   *  the transition cover falls back to a monogram. */
   signaturePathD: string;
 }
 
@@ -28,8 +35,8 @@ interface CommonConfigType {
   heroImage: string;
   heroImageAlt: string;
 
-  // Signature SVG (optional). TopSection animates the stroke-dasharray on this
-  // path; if `signaturePathD` is empty, the signature is not rendered.
+  // Signature mark (optional). A filled glyph on this site — see
+  // SignatureConfig above.
   signature: SignatureConfig;
 
   // Typewriter taglines in the hero. Each is shown for ~2s, then the next.

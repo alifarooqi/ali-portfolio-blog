@@ -150,3 +150,114 @@ test.describe("smoke", () => {
     await expect(page.locator("h1")).toHaveText("404 - Page Not Found");
   });
 });
+
+test.describe("page transition", () => {
+  test("covers an internal navigation and then settles", async ({ page }) => {
+    const errors = await assertNoUnexpectedConsoleErrors(page);
+    await page.goto("/");
+
+    const cover = page.locator('[data-testid="page-transition"]');
+    // Rendered on the server in its idle state: it must never mask the first
+    // paint (that would cost LCP for no benefit).
+    await expect(cover).toHaveClass(/page-transition--idle/);
+    await expect(cover).toHaveCSS("visibility", "hidden");
+    // Navigation is only masked visually — the cover must not eat clicks.
+    await expect(cover).toHaveCSS("pointer-events", "none");
+
+    // Arm the observer before clicking: the covering phase is only ~280ms.
+    const sawCover = page.waitForFunction(
+      () =>
+        document
+          .querySelector('[data-testid="page-transition"]')
+          ?.className.includes("--covering") ?? false,
+      undefined,
+      { timeout: 5000 }
+    );
+
+    await page.locator('.intro__actions a[href="/blog"]').click();
+
+    await sawCover;
+    await expect(page).toHaveURL(/\/blog$/);
+
+    // Regression guard: the cover must always return to idle. A stranded
+    // overlay would leave the site looking broken.
+    await expect(cover).toHaveClass(/page-transition--idle/, { timeout: 5000 });
+    await expect(cover).toHaveCSS("visibility", "hidden");
+
+    expect(errors, "unexpected console errors during the transition").toEqual([]);
+  });
+
+  test("external and hash links are left alone", async ({ page }) => {
+    await page.goto("/");
+
+    const cover = page.locator('[data-testid="page-transition"]');
+
+    // A hash anchor is an in-page scroll, not a route change.
+    await page.evaluate(() => {
+      const link = document.createElement("a");
+      link.href = "#projects";
+      link.textContent = "jump";
+      document.body.appendChild(link);
+      link.click();
+    });
+
+    await expect(cover).toHaveClass(/page-transition--idle/);
+
+    // The hash navigation appends a fragment but stays on the same document.
+    expect(new URL(page.url()).pathname).toBe("/");
+  });
+
+  test("history back is covered too", async ({ page }) => {
+    await page.goto("/");
+    await page.locator('.intro__actions a[href="/blog"]').click();
+    await expect(page).toHaveURL(/\/blog$/);
+
+    const cover = page.locator('[data-testid="page-transition"]');
+    // Wait out the click-initiated cover before pressing Back.
+    await expect(cover).toHaveClass(/page-transition--idle/, { timeout: 5000 });
+
+    // `popstate` goes straight to `holding` — there is no covering phase.
+    const sawCover = page.waitForFunction(
+      () =>
+        document
+          .querySelector('[data-testid="page-transition"]')
+          ?.className.includes("--holding") ?? false,
+      undefined,
+      { timeout: 5000 }
+    );
+
+    await page.goBack();
+
+    await sawCover;
+    expect(new URL(page.url()).pathname).toBe("/");
+    await expect(cover).toHaveClass(/page-transition--idle/, { timeout: 5000 });
+  });
+});
+
+test.describe("prefers-reduced-motion", () => {
+  // Playwright 1.61 exposes `reducedMotion` through the context options bag
+  // rather than as a top-level `use` key.
+  test.use({ contextOptions: { reducedMotion: "reduce" } });
+
+  test("disables the cover overlay and scroll animations", async ({ page }) => {
+    await page.goto("/");
+
+    const cover = page.locator('[data-testid="page-transition"]');
+    // Reduced motion unmounts the machine entirely, so there is no overlay in
+    // the DOM at all — not merely a hidden one.
+    await expect(cover).toHaveCount(0);
+
+    // The scroll-effect rules are gated behind a no-preference media query, so
+    // section headers must carry no animation at all.
+    const animationName = await page.evaluate(() => {
+      const header = document.querySelector(".section-header");
+      return header ? getComputedStyle(header).animationName : null;
+    });
+    expect([null, "none"]).toContain(animationName);
+
+    // Navigation still works — it just isn't masked.
+    await page.locator('.intro__actions a[href="/blog"]').click();
+    await expect(page).toHaveURL(/\/blog$/);
+    await expect(cover).toHaveCount(0);
+  });
+});

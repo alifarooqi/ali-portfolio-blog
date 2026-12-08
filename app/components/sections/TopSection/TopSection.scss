@@ -103,7 +103,9 @@
       max-width: 80%;
 
       #signature-path {
-        animation: drawSignature 5s linear forwards;
+        // Filled glyphs can't use a stroke-dash draw-on, so the entrance is a
+        // left-to-right wipe that still reads as the signature being written.
+        animation: revealSignature 1.8s cubic-bezier(0.33, 0, 0.25, 1) 0.4s both;
       }
     }
   }
@@ -172,9 +174,12 @@
   }
 }
 
-@keyframes drawSignature {
+@keyframes revealSignature {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
   to {
-    stroke-dashoffset: 0;
+    clip-path: inset(0 0 0 0);
   }
 }
 
