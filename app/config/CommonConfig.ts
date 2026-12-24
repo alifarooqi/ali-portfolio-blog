@@ -16,8 +16,7 @@ interface SignatureConfig {
    *  letters. The template's sample flourish is stroke-style by contrast; see
    *  the upstream `SignatureConfig` docs if this is ever swapped back.
    *
-   *  Empty string disables the SVG entirely — the hero and OG card skip it, and
-   *  the transition cover falls back to a monogram. */
+   *  Empty string disables the SVG entirely — the hero and OG card skip it. */
   signaturePathD: string;
 }
 
