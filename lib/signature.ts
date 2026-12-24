@@ -2,10 +2,10 @@
  * Geometry helpers for the signature mark.
  *
  * The signature is treated as a **single stroked path**, not a filled glyph:
- * the hero draws it on, the page-transition cover shows it, and the OG card
- * paints it. All three derive their stroke width from here so they cannot
- * drift, and all three size it from the viewBox aspect ratio so a signature
- * exported at any proportions still sits correctly.
+ * the hero draws it on and the OG card paints it. Both derive their stroke
+ * width from here so they cannot drift, and both size it from the viewBox
+ * aspect ratio so a signature exported at any proportions still sits
+ * correctly.
  */
 
 function parseViewBox(viewBox: string): number[] {
@@ -21,7 +21,7 @@ function parseViewBox(viewBox: string): number[] {
  * Stroke width for the signature path, derived from its viewBox.
  *
  * The signature is drawn at very different rendered sizes — a few rem in the
- * hero, a different height on the cover and in the OG card — so the stroke
+ * hero and a different height in the OG card — so the stroke
  * can't be a fixed number: a 1-unit stroke on a 400-unit-wide viewBox all but
  * disappears, and a hardcoded value would look wrong for any other export.
  * Scaling to 1/100th of the longest viewBox axis keeps the line weight
