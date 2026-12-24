@@ -18,7 +18,6 @@ import ShaderBackground from "./components/ShaderBackground/ShaderBackground";
 import CustomCursor from "./components/CustomCursor/CustomCursor";
 import SmoothScroll from "./components/SmoothScroll/SmoothScroll";
 import ScrollProgress from "./components/ScrollProgress/ScrollProgress";
-import PageTransition from "./components/PageTransition/PageTransition";
 import CommonConfig from "./config/CommonConfig";
 
 // Viewport — Next.js 13+ requires themeColor/colorScheme here, not in Metadata.
@@ -137,9 +136,6 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <ShaderBackground />
         <SmoothScroll />
         <ScrollProgress />
-        {/* Covers the route swap on internal navigation. Renders idle on the
-           server so it never masks the first paint. */}
-        <PageTransition />
         <CustomCursor />
         <Tooltip />
         {/* flex-col so the 404 page can use `flex-1` on its section to fill

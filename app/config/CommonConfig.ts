@@ -11,12 +11,11 @@ interface SignatureConfig {
   /** SVG path for the signature mark.
    *
    *  Rendered as a **single stroked line**, not a filled glyph: the hero draws
-   *  it on, the page-transition cover and the OG card reuse it. The template
+   *  it on and the OG card reuses it. The template
    *  ships a sample flourish so the layout has a mark out of the box; replace
    *  it with your own export (and update `viewBox` to match).
    *
-   *  Empty string disables the SVG entirely — the hero and OG card skip it, and
-   *  the transition cover falls back to a monogram. */
+   *  Empty string disables the SVG entirely — the hero and OG card skip it. */
   signaturePathD: string;
 }
 
