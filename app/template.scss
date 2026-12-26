@@ -1,0 +1,30 @@
+// Page-level entrance for Next's template.tsx wrapper (remounts per route).
+//
+// Content is authored at its final state; only opacity/transform animate, and
+// only on fine-pointer devices where the user has not requested reduced
+// motion (mirrors the useCursorMotionGate condition used by interactive
+// enhancements). No fill mode: once the animation ends the wrapper has no
+// transform, so fixed descendants (Menu, SectionNav, cursor) keep the
+// viewport as their containing block.
+.page-entrance {
+  @media screen and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+    animation: page-entrance 0.3s ease-out;
+  }
+}
+
+@keyframes page-entrance {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media print {
+  .page-entrance {
+    animation: none !important;
+  }
+}

@@ -1,15 +1,22 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { SCENE_PALETTE, hexToRgb, type Rgb } from "../scene/scenePalette";
+import { sceneVisual } from "../scene/sceneState";
 import "./ShaderBackground.scss";
 
 /**
- * Full-viewport WebGL2 gradient-mesh background.
+ * Full-viewport WebGL2 neural-nebula background.
  *
- * Renders a single fragment shader that paints a slow-moving, mouse-reactive
- * gradient. Color palette swaps between light and dark themes by observing the
- * `.dark` class on <html>. Until the first frame draws, a static CSS gradient
- * (approximating the shader palette) shows instead — see ShaderBackground.scss.
+ * One fragment shader paints an animated volumetric nebula, twinkling star
+ * field and a sparse "neural constellation" (glowing synapses + links with
+ * travelling pulses). The flying Three.js neural core feeds its screen
+ * position and active-project accent into `sceneVisual`; this shader picks
+ * those up so the constellation shifts toward the active accent and lights up
+ * near the core.
+ *
+ * Until the first frame draws, a static CSS gradient (approximating the
+ * shader palette) shows instead — see ShaderBackground.scss.
  *
  * The committed `bg01.webp` fallback layer is mounted (and its image fetched)
  * ONLY when WebGL initialization fails or the context is lost — on the normal
@@ -29,45 +36,13 @@ type Uniforms = {
   uColorB: WebGLUniformLocation | null;
   uColorC: WebGLUniformLocation | null;
   uColorD: WebGLUniformLocation | null;
-  uPlanetA: WebGLUniformLocation | null;
-  uPlanetB: WebGLUniformLocation | null;
   uStarColor: WebGLUniformLocation | null;
   uStarIntensity: WebGLUniformLocation | null;
-  uAmbientFloor: WebGLUniformLocation | null;
-  uAmbientRange: WebGLUniformLocation | null;
+  uNetworkTint: WebGLUniformLocation | null;
+  uObject: WebGLUniformLocation | null;
+  uObjectStrength: WebGLUniformLocation | null;
+  uObjectAccent: WebGLUniformLocation | null;
 };
-
-const PALETTE = {
-  light: {
-    a: [0.975, 0.978, 0.99], // paper
-    b: [0.9, 0.94, 0.985], // cool haze
-    c: [0.72, 0.82, 0.96], // soft brand-blue
-    d: [0.42, 0.72, 0.82], // muted teal
-    // Light mode keeps the airy feel: near-white watercolor planets and faint
-    // dust-star specks, never saturated dark balls punching holes in the page.
-    planetA: [0.88, 0.92, 0.99],
-    planetB: [0.97, 0.98, 1.0],
-    starColor: [0.72, 0.8, 0.92],
-    starIntensity: 0.14,
-    // Lift the ambient floor so the dark side reads as pale watercolor.
-    ambientFloor: 0.86,
-    ambientRange: 0.14,
-  },
-  dark: {
-    a: [0.04, 0.05, 0.08], // near-black blue
-    b: [0.06, 0.12, 0.25],
-    c: [0.12, 0.32, 0.62], // brand-blue tint
-    d: [0.05, 0.55, 0.65], // muted cyan
-    // Dark mode is the showcase: deep brand-blue gas giant, luminous bands.
-    planetA: [0.1, 0.24, 0.55],
-    planetB: [0.38, 0.6, 0.85],
-    starColor: [0.92, 0.96, 1.0],
-    starIntensity: 0.9,
-    // Dark theme: keep the original dramatic shading floor.
-    ambientFloor: 0.22,
-    ambientRange: 0.85,
-  },
-} as const;
 
 const FRAGMENT_SHADER = `
 precision highp float;
@@ -80,12 +55,12 @@ uniform vec3 uColorA;
 uniform vec3 uColorB;
 uniform vec3 uColorC;
 uniform vec3 uColorD;
-uniform vec3 uPlanetA;
-uniform vec3 uPlanetB;
 uniform vec3 uStarColor;
 uniform float uStarIntensity;
-uniform float uAmbientFloor;
-uniform float uAmbientRange;
+uniform vec3 uNetworkTint;
+uniform vec2 uObject;
+uniform float uObjectStrength;
+uniform vec3 uObjectAccent;
 
 // 2D simplex noise — Ashima/Stefan Gustavson.
 vec3 permute(vec3 x){ return mod(((x*34.0)+1.0)*x, 289.0); }
@@ -94,7 +69,7 @@ float snoise(vec2 v){
                      -0.577350269189626, 0.024390243902439);
   vec2 i  = floor(v + dot(v, C.yy));
   vec2 x0 = v - i + dot(i, C.xx);
-  vec2 i1 = (x0.x > x0.y) ? vec2(1.0, 0.0) : vec2(0.0, 1.0);
+  vec2 i1  = (x0.x > x0.y) ? vec2(1.0, 0.0) : vec2(0.0, 1.0);
   vec4 x12 = x0.xyxy + C.xxzz;
   x12.xy -= i1;
   i = mod(i, 289.0);
@@ -131,6 +106,151 @@ float hash21(vec2 p){
   return fract(p.x * p.y);
 }
 
+vec2 hash22(vec2 p){
+  return fract(sin(vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)))) * 43758.5453);
+}
+
+float segmentDist(vec2 p, vec2 a, vec2 b){
+  vec2 pa = p - a;
+  vec2 ba = b - a;
+  float h = clamp(dot(pa, ba) / max(dot(ba, ba), 0.0001), 0.0, 1.0);
+  return length(pa - ba * h);
+}
+
+// Sparse knowledge-graph constellation on a jittered grid: concept hubs
+// (ringed nodes with label skeletons) linked to instance nodes by solid,
+// pulsed relations, and to neighbouring hubs by dashed associative links.
+// Drawn in the background over the nebula — the Three.js neural core is the
+// crisp foreground counterpart of this field.
+float neuralField(vec2 uv, float aspect, float time, float scroll){
+  vec2 q = vec2(uv.x * aspect, uv.y);
+  q += vec2(sin(time * 0.045) * 0.05, -scroll * 0.22);
+  float scale = 5.0;
+  vec2 g = q * scale;
+  vec2 id = floor(g);
+  vec2 f = fract(g);
+  float acc = 0.0;
+
+  for (int j = -1; j <= 1; j++) {
+    for (int i = -1; i <= 1; i++) {
+      vec2 o = vec2(float(i), float(j));
+      vec2 c = id + o;
+
+      // Leave some cells empty so clusters and relations read as a graph
+      // rather than a uniform lattice.
+      float present = step(0.12, hash21(c + 2.3));
+      if (present > 0.5) {
+        // Roughly two-fifths of nodes are concept hubs; the rest are instances.
+        float isHub = step(0.58, hash21(c + 5.7));
+        vec2 rnd = hash22(c + 3.7);
+        // Hubs sit compactly near cell centres; instances roam wider.
+        vec2 local = mix(
+          0.17 + 0.66 * rnd,
+          0.5 + 0.34 * (rnd - 0.5),
+          isHub
+        );
+        vec2 a = o + local;
+        float phase = hash21(c + 17.3);
+        float d = length(f - a);
+        float twinkle = 0.58 + 0.42 * sin(time * 0.85 + phase * 6.28318);
+
+        // Node core + soft glow (hubs are larger).
+        acc += smoothstep(mix(0.08, 0.13, isHub), 0.0, d) * (0.55 + 0.45 * twinkle);
+        acc += pow(smoothstep(mix(0.27, 0.4, isHub), 0.0, d), 2.4) * 0.26 * twinkle;
+
+        if (isHub > 0.5) {
+          vec2 rel = f - a;
+
+          // Concept ring: thin segmented orbit around a hub.
+          float ang = atan(rel.y, rel.x);
+          float ring = smoothstep(0.022, 0.0, abs(length(rel) - 0.185));
+          float segments = step(
+            0.26,
+            fract((ang / 6.28318) * 10.0 + phase * 2.0 + time * 0.025)
+          );
+          acc += ring * segments * 0.62;
+
+          // Label skeleton under hubs: a primary pill + an optional short tag.
+          vec2 lp = rel - vec2(0.0, -0.275);
+          float len = 0.17 + 0.11 * hash21(c + 9.2);
+          float label = smoothstep(0.022, 0.0, abs(lp.y)) *
+            smoothstep(len, len - 0.035, abs(lp.x));
+          float tag = smoothstep(0.018, 0.0, abs(lp.y - 0.065)) *
+            smoothstep(len * 0.55, len * 0.55 - 0.025, abs(lp.x)) *
+            step(0.42, hash21(c + 41.0));
+          acc += (label + tag * 0.62) * 0.36;
+        }
+
+        // Relation to the right neighbour: solid + pulsed for instance links,
+        // dashed when both ends are hubs (associative "related-to" edge).
+        if (i < 1) {
+          vec2 cr = c + vec2(1.0, 0.0);
+          float pr = step(0.12, hash21(cr + 2.3));
+          float hr = step(0.58, hash21(cr + 5.7));
+          float hubPair = isHub * hr;
+          float er = hash21(c + vec2(7.1, 3.7));
+          if (pr > 0.5 && er > mix(0.42, 0.16, hubPair)) {
+            vec2 rndR = hash22(cr + 3.7);
+            vec2 aR = o + vec2(1.0, 0.0) + mix(
+              0.17 + 0.66 * rndR,
+              0.5 + 0.34 * (rndR - 0.5),
+              hr
+            );
+            vec2 ba = aR - a;
+            float h = clamp(dot(f - a, ba) / max(dot(ba, ba), 0.0001), 0.0, 1.0);
+            float sd = length((f - a) - ba * h);
+            if (hubPair > 0.5) {
+              float dash = fract(h * 6.5 - time * 0.1 + phase * 3.0);
+              float dots = smoothstep(0.35, 0.42, dash) *
+                (1.0 - smoothstep(0.82, 0.9, dash));
+              acc += smoothstep(0.028, 0.0, sd) * (0.16 + 0.5 * dots);
+            } else {
+              float pulse = pow(
+                0.5 + 0.5 * sin(6.28318 * (h - time * 0.16 + er * 3.1)),
+                9.0
+              );
+              acc += smoothstep(0.032, 0.0, sd) * (0.22 + 0.9 * pulse);
+            }
+          }
+        }
+
+        // Relation to the upper neighbour, same grammar.
+        if (j < 1) {
+          vec2 cu = c + vec2(0.0, 1.0);
+          float pu = step(0.12, hash21(cu + 2.3));
+          float hu = step(0.58, hash21(cu + 5.7));
+          float hubPair = isHub * hu;
+          float eu = hash21(c + vec2(19.3, 5.9));
+          if (pu > 0.5 && eu > mix(0.46, 0.2, hubPair)) {
+            vec2 rndU = hash22(cu + 3.7);
+            vec2 aU = o + vec2(0.0, 1.0) + mix(
+              0.17 + 0.66 * rndU,
+              0.5 + 0.34 * (rndU - 0.5),
+              hu
+            );
+            vec2 ba = aU - a;
+            float h = clamp(dot(f - a, ba) / max(dot(ba, ba), 0.0001), 0.0, 1.0);
+            float sd = length((f - a) - ba * h);
+            if (hubPair > 0.5) {
+              float dash = fract(h * 6.5 - time * 0.09 + phase * 5.0);
+              float dots = smoothstep(0.35, 0.42, dash) *
+                (1.0 - smoothstep(0.82, 0.9, dash));
+              acc += smoothstep(0.028, 0.0, sd) * (0.16 + 0.5 * dots);
+            } else {
+              float pulse = pow(
+                0.5 + 0.5 * sin(6.28318 * (h - time * 0.14 + eu * 9.7)),
+                9.0
+              );
+              acc += smoothstep(0.032, 0.0, sd) * (0.22 + 0.9 * pulse);
+            }
+          }
+        }
+      }
+    }
+  }
+  return acc;
+}
+
 // Sparse twinkling star field on a jittered grid. "size" is the star radius
 // as a fraction of a cell; "density" is the fraction of cells holding a star.
 float starLayer(vec2 p, float scale, float density, float size, float t){
@@ -146,19 +266,6 @@ float starLayer(vec2 p, float scale, float density, float size, float t){
   return core * tw;
 }
 
-// Closed-form ray/sphere intersection — returns distance along rd, or -1.
-float iSphere(vec3 ro, vec3 rd, vec3 ce, float ra){
-  vec3 oc = ro - ce;
-  float b = dot(oc, rd);
-  float c = dot(oc, oc) - ra * ra;
-  float h = b * b - c;
-  if (h < 0.0) return -1.0;
-  h = sqrt(h);
-  float t = -b - h;
-  if (t < 0.0) t = -b + h;
-  return t;
-}
-
 void main(){
   vec2 uv = gl_FragCoord.xy / uResolution.xy;
   vec2 p = uv;
@@ -171,7 +278,7 @@ void main(){
   vec2 m = (uMouse - 0.5) * 0.6;
   p += m * 0.15;
 
-  // Scroll nudges the field vertically.
+  // Scroll nudges the nebula vertically.
   p.y += uScroll * 0.4;
 
   float n1 = fbm(p * 1.2 + vec2(t, -t * 0.7));
@@ -185,88 +292,30 @@ void main(){
   col = mix(col, uColorC, mask2 * 0.85);
   col = mix(col, uColorD, mask3 * 0.4);
 
+  // Flying neural core: soft accent bloom through the nebula while it is on
+  // screen. Kept low-amplitude so text contrast never depends on it.
+  vec2 objDelta = (uv - uObject) * vec2(aspect, 1.0);
+  float objGlow = exp(-dot(objDelta, objDelta) * 11.0) * uObjectStrength;
+  col = mix(col, uObjectAccent, objGlow * 0.12);
+  col += uObjectAccent * objGlow * 0.045;
+
   // --- Starfield: two parallax depth layers, slow twinkle. ---
   vec2 sp = uv * vec2(aspect, 1.0) + m * 0.04 + vec2(0.0, -uScroll * 0.06);
   float stars = starLayer(sp, 22.0, 0.14, 0.10, uTime) * 0.9
               + starLayer(sp * 1.6 + 17.3, 34.0, 0.11, 0.06, uTime * 1.3) * 0.55;
   col += uStarColor * stars * uStarIntensity;
 
-  // --- Mini solar system. Analytic ray tracing only — no march loops. ---
-  // Celestial-slow epoch: orbits complete over minutes, not seconds.
-  float et = uTime * 0.015;
-  float ax = min(aspect, 1.7);
-  // Planets drift with the same eased mouse/scroll offsets as the nebula.
-  vec3 par = vec3((uMouse.x - 0.5) * 0.18, (uMouse.y - 0.5) * 0.12, 0.0)
-           + vec3(0.0, uScroll * 0.22, 0.0);
-  vec3 giantC = vec3(0.26 * ax, 0.155, 1.05) + par
-              + vec3(0.03 * sin(et * 0.9), 0.02 * cos(et * 0.7), 0.015 * sin(et * 0.5));
-  float giantR = 0.26;
-  vec3 moonC = giantC + vec3(cos(et * 2.0) * 0.45, sin(et * 1.4) * 0.16, 0.3 * sin(et * 1.7));
-  float moonR = 0.048;
-
-  vec2 q = (uv - 0.5) * vec2(aspect, 1.0);
-  vec3 ro = vec3(0.0, 0.0, -2.0);
-  vec3 rd = normalize(vec3(q, 1.45));
-  vec3 L = normalize(vec3(-0.55, 0.45, 0.8));
-
-  float tG = iSphere(ro, rd, giantC, giantR);
-  float tM = iSphere(ro, rd, moonC, moonR);
-
-  // Atmospheric halo behind the gas giant.
-  vec3 tc = giantC - ro;
-  float pd = length(tc - rd * dot(tc, rd));
-  col += uColorC * exp(-max(pd - giantR, 0.0) * 7.0) * 0.14;
-
-  // Gas giant — banded surface, Lambert + cyan rim. Drawn before the moon
-  // and ring so they composite correctly on top when they pass in front.
-  if (tG > 0.0) {
-    vec3 gp = ro + rd * tG;
-    vec3 gn = normalize(gp - giantC);
-    float gdiff = max(dot(gn, L), 0.0);
-    float warp = fbm(vec2(gn.x * 1.6, gn.y * 2.6) + vec2(uTime * 0.006, 0.0) + 4.2);
-    float band = sin(gn.y * 8.5 + warp * 1.8);
-    vec3 gsurf = mix(uPlanetA, uPlanetB, smoothstep(-0.35, 0.35, band));
-    gsurf *= 1.0 - 0.22 * smoothstep(0.55, 1.0, abs(gn.y)); // polar shading
-    float fres = pow(1.0 - max(dot(gn, -rd), 0.0), 2.5);
-    col = gsurf * (uAmbientFloor + uAmbientRange * gdiff) + uColorD * fres * 0.38;
-  }
-
-  // Moon — only drawn when it is the nearest body (in front of the giant);
-  // when behind (tG < tM) the giant has already covered its pixels.
-  if (tM > 0.0 && (tG < 0.0 || tM < tG)) {
-    vec3 mp = ro + rd * tM;
-    vec3 mn = normalize(mp - moonC);
-    float mdiff = max(dot(mn, L), 0.0);
-    float msp = fbm(mn.xy * 9.0 + 2.7);
-    vec3 msurf = mix(uPlanetB, uPlanetA, 0.5 + 0.5 * msp);
-    col = msurf * (uAmbientFloor + uAmbientRange * mdiff) + uColorD * pow(1.0 - max(dot(mn, -rd), 0.0), 3.0) * 0.3;
-  }
-
-  // Ring — tilted annulus with a Cassini-like gap; hidden where a nearer
-  // body occludes it (giant or moon), drawn over whatever is behind it.
-  vec3 rn = normalize(vec3(0.28, 1.0, 0.12));
-  float denom = dot(rd, rn);
-  if (abs(denom) > 1e-4) {
-    float tR = -dot(ro - giantC, rn) / denom;
-    if (tR > 0.0) {
-      vec3 hp = (ro + rd * tR) - giantC;
-      vec3 e1 = normalize(cross(rn, vec3(1.0, 0.0, 0.0)));
-      vec3 e2 = cross(rn, e1);
-      float rr = length(vec2(dot(hp, e1), dot(hp, e2)));
-      float rIn = giantR * 1.35;
-      float rOut = giantR * 2.3;
-      bool ringNearest = (tG < 0.0 || tR < tG) && (tM < 0.0 || tR < tM);
-      if (rr > rIn && rr < rOut && ringNearest) {
-        float rb = snoise(vec2(rr * 26.0, 3.7)) * 0.5 + 0.5;
-        float gap = smoothstep(0.02, 0.08, abs(rr - giantR * 1.85));
-        float edge = smoothstep(rIn, rIn + giantR * 0.25, rr)
-                   * (1.0 - smoothstep(rOut - giantR * 0.3, rOut, rr));
-        float ralpha = (0.28 + 0.5 * rb) * gap * edge;
-        vec3 rcol = mix(uPlanetB, uColorD, 0.5 + 0.5 * rb);
-        col = mix(col, rcol, clamp(ralpha, 0.0, 0.75));
-      }
-    }
-  }
+  // --- Neural constellation field. Picks up the active-project accent and
+  // brightens near the flying core. ---
+  float net = neuralField(uv, aspect, uTime, uScroll);
+  float nearCore = exp(-dot(objDelta, objDelta) * 2.6) * uObjectStrength;
+  vec3 netColor = mix(
+    uNetworkTint,
+    uObjectAccent,
+    clamp(0.34 + 0.42 * uObjectStrength + 0.24 * nearCore, 0.0, 0.9)
+  );
+  col = mix(col, netColor, clamp(net * (0.28 + 0.15 * nearCore), 0.0, 0.65));
+  col += uObjectAccent * net * nearCore * 0.1;
 
   // Subtle vignette to keep content readable.
   float d = distance(uv, vec2(0.5));
@@ -310,7 +359,11 @@ export default function ShaderBackground() {
     const onContextLost = () => setShowFallback(true);
 
     const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const gl = canvas.getContext("webgl2", { antialias: false, alpha: false, powerPreference: "high-performance" });
+    const gl = canvas.getContext("webgl2", {
+      antialias: false,
+      alpha: false,
+      powerPreference: "high-performance",
+    });
     if (!gl) {
       // WebGL2 unavailable — show the committed image fallback.
       setShowFallback(true);
@@ -344,11 +397,7 @@ export default function ShaderBackground() {
     // Full-screen triangle — covers clip space without a quad.
     const buffer = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-    gl.bufferData(
-      gl.ARRAY_BUFFER,
-      new Float32Array([-1, -1, 3, -1, -1, 3]),
-      gl.STATIC_DRAW,
-    );
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
     const aPosition = gl.getAttribLocation(program, "aPosition");
     gl.enableVertexAttribArray(aPosition);
     gl.vertexAttribPointer(aPosition, 2, gl.FLOAT, false, 0, 0);
@@ -362,29 +411,30 @@ export default function ShaderBackground() {
       uColorB: gl.getUniformLocation(program, "uColorB"),
       uColorC: gl.getUniformLocation(program, "uColorC"),
       uColorD: gl.getUniformLocation(program, "uColorD"),
-      uPlanetA: gl.getUniformLocation(program, "uPlanetA"),
-      uPlanetB: gl.getUniformLocation(program, "uPlanetB"),
       uStarColor: gl.getUniformLocation(program, "uStarColor"),
       uStarIntensity: gl.getUniformLocation(program, "uStarIntensity"),
-      uAmbientFloor: gl.getUniformLocation(program, "uAmbientFloor"),
-      uAmbientRange: gl.getUniformLocation(program, "uAmbientRange"),
+      uNetworkTint: gl.getUniformLocation(program, "uNetworkTint"),
+      uObject: gl.getUniformLocation(program, "uObject"),
+      uObjectStrength: gl.getUniformLocation(program, "uObjectStrength"),
+      uObjectAccent: gl.getUniformLocation(program, "uObjectAccent"),
     };
 
     // --- Theme detection ---
     const getPalette = () =>
-      document.documentElement.classList.contains("dark") ? PALETTE.dark : PALETTE.light;
+      document.documentElement.classList.contains("dark")
+        ? SCENE_PALETTE.dark
+        : SCENE_PALETTE.light;
+    let restAccent: Rgb = hexToRgb(getPalette().accents[0]);
     const applyPalette = () => {
       const p = getPalette();
+      restAccent = hexToRgb(p.accents[0]);
       gl.uniform3f(uniforms.uColorA, p.a[0], p.a[1], p.a[2]);
       gl.uniform3f(uniforms.uColorB, p.b[0], p.b[1], p.b[2]);
       gl.uniform3f(uniforms.uColorC, p.c[0], p.c[1], p.c[2]);
       gl.uniform3f(uniforms.uColorD, p.d[0], p.d[1], p.d[2]);
-      gl.uniform3f(uniforms.uPlanetA, p.planetA[0], p.planetA[1], p.planetA[2]);
-      gl.uniform3f(uniforms.uPlanetB, p.planetB[0], p.planetB[1], p.planetB[2]);
       gl.uniform3f(uniforms.uStarColor, p.starColor[0], p.starColor[1], p.starColor[2]);
       gl.uniform1f(uniforms.uStarIntensity, p.starIntensity);
-      gl.uniform1f(uniforms.uAmbientFloor, p.ambientFloor);
-      gl.uniform1f(uniforms.uAmbientRange, p.ambientRange);
+      gl.uniform3f(uniforms.uNetworkTint, p.networkTint[0], p.networkTint[1], p.networkTint[2]);
     };
     applyPalette();
 
@@ -440,6 +490,14 @@ export default function ShaderBackground() {
       gl.uniform1f(uniforms.uTime, t);
       gl.uniform2f(uniforms.uMouse, mouse.x, mouse.y);
       gl.uniform1f(uniforms.uScroll, currentScroll);
+      // Read the object layer's live screen-space state. When no object layer
+      // is mounted (reduced motion, touch, non-home routes) fall back to the
+      // theme's resting accent so the constellation stays on-palette.
+      const hasObject = sceneVisual.strength > 0.001;
+      const accent = hasObject ? sceneVisual.accent : restAccent;
+      gl.uniform2f(uniforms.uObject, sceneVisual.x, sceneVisual.y);
+      gl.uniform1f(uniforms.uObjectStrength, hasObject ? sceneVisual.strength : 0);
+      gl.uniform3f(uniforms.uObjectAccent, accent[0], accent[1], accent[2]);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
 
       if (!prefersReducedMotion) {

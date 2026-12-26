@@ -12,6 +12,7 @@ A Next.js App Router portfolio + blog starter. Animated single-page home, dynami
 ## Features
 
 - **Animated sections** powered by [motion](https://motion.dev) — staggered entrance, scroll-spy, magnetic buttons.
+- **Real-time WebGL neural scene + scroll-driven Projects** — a lazily loaded Three.js neural core (faceted synapse polyhedron + glowing nodes/links + broken signal arcs) travels from the hero to a sticky Projects stage, shifting accent and pose per project while the graph/ontology nebula shader reacts. No video or frame-sequence assets; mobile, reduced-motion and no-WebGL visitors get a complete stacked project list.
 - **Config-driven home page** — name, tagline, social, signature SVG, and metadata all live in `app/config/CommonConfig.ts`. Edit one file, the whole site updates.
 - **Blog backed by a content-addressed Medium snapshot** — `lib/medium-list.json` (index) + `lib/posts-data/<slug>.json` (per-post) are merged from the live RSS feed by a daily GitHub Action that hashes each item and only rewrites what changed. Older posts that age out of Medium's ~10-item RSS window stay in the snapshot forever.
 - **Dynamic Open Graph cards** — `app/og/route.tsx` renders a branded 1200×630 image per page and per blog post.
@@ -45,10 +46,10 @@ To use your own signature instead of the placeholder initials, set `CommonConfig
 
 Environment variables (see [`.env.example`](.env.example)):
 
-| Var                    | Required?  | Purpose                                                                                                  |
-| ---------------------- | ---------- | -------------------------------------------------------------------------------------------------------- |
-| `NEXT_PUBLIC_SITE_URL` | Production | Canonical URL used in sitemap, OG tags, JSON-LD. Vercel preview auto-resolves via `VERCEL_URL` if unset. |
-| `NEXT_PUBLIC_GA_ID`    | Optional   | Google Analytics 4 measurement ID (e.g. `G-XXXXXXXXXX`). Empty disables analytics.                       |
+| Var                    | Required?  | Purpose                                                                                                                                                            |
+| ---------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `NEXT_PUBLIC_SITE_URL` | Production | Canonical URL used in sitemap, OG tags, JSON-LD. Vercel preview auto-resolves via `VERCEL_URL` if unset.                                                           |
+| `NEXT_PUBLIC_GA_ID`    | Optional   | Google Analytics 4 measurement ID (e.g. `G-XXXXXXXXXX`). Empty disables analytics.                                                                                 |
 | `MEDIUM_USERNAME`      | Optional   | Medium handle (no `@`) used by the refresh script (`refresh-medium-feed.yml` + skill). Empty disables refreshes. `/blog` reads from the snapshot, not the network. |
 
 Everything else lives in code under `app/config/`. See [`CONTRIBUTING.md`](CONTRIBUTING.md) for the schema-stability policy that keeps your fork forward-compatible.
@@ -64,7 +65,9 @@ app/
 │   ├── ReviewsConfig.ts        #   testimonials
 │   └── SectionConfig.ts        #   section registry (drives nav + headers)
 ├── components/
-│   ├── sections/               # One folder per home-page section
+│   ├── sections/               # One folder per home-page section (Projects = sticky stage + rows)
+│   ├── scene/                  # Three.js neural core, shared palette/state, flyPath math (+ test)
+│   ├── ShaderBackground/       # WebGL2 neural-nebula background (reacts to scene state)
 │   ├── Menu/                   # Radial nav, theme toggle, sound toggle
 │   ├── Section/                # forwardRef + scroll-spy wrapper
 │   ├── Footer/, Breadcrumb/, …
@@ -75,8 +78,10 @@ app/
 ├── layout.tsx, page.tsx        # Root layout + home page
 └── global.css                  # Tailwind v4 + theme tokens
 lib/                            # Pure helpers (medium, sanitize, revalidate, scrollToSection, lenis, sound, signature)
-tests/e2e/                      # Playwright smoke tests
-.agents/skills/                 # Claude Code skills for common tasks
+tests/e2e/                      # Playwright smoke + scrollytelling/scene tests
+.agents/skills/                 # Project skills + vendored design/engineering skills (see credits below)
+.opencode/                      # Impeccable skill + /impeccable command for OpenCode
+skills-lock.json                # Pinned third-party skill sources/hashes
 ```
 
 ## Scripts
@@ -125,6 +130,16 @@ npx playwright install chromium
 ```
 
 CI runs all of `lint`, `typecheck`, `build`, `test`, `test:e2e`, plus a personal-data guard on every PR.
+
+## Design & engineering skills
+
+The interface, motion and WebGL work here was designed and reviewed with a small, vendored set of open-source agent skills. Huge thanks to their authors for sharing their craft:
+
+- **[Impeccable](https://github.com/pbakaus/impeccable)** by **Paul Bakaus** (Apache-2.0) — design vocabulary, critique/audit/polish playbooks and the deterministic anti-slop detector. Installed project-locally for OpenCode under `.opencode/skills/impeccable/` with the `/impeccable` command in `.opencode/commands/`.
+- **[Emil Kowalski's skills](https://github.com/emilkowalski/skills)** by **Emil Kowalski** (MIT) — design-engineering and motion judgement. A curated set lives in `.agents/skills/`: `emil-design-eng`, `animate`, `review-animations`, `animation-performance`, `fix-layout-shift`, `interrupt-ui`, and `learn-taste`.
+- **[Taste Skill](https://github.com/Leonxlnx/taste-skill)** by **Leonxlnx** (MIT) — art direction, plain-language copy and local browser checks. `design-taste-frontend` and `taste-copywriting` were installed from the compact v2.6 release archives into `.agents/skills/`.
+
+Each third-party skill keeps its own license. `skills-lock.json` pins sources and content hashes (`npx skills install` restores the `.agents/skills/` set; Impeccable is installed with `npx impeccable install --providers=opencode --scope=project`); the skills are development tooling only and are not shipped in the built site. Thank you, Paul, Emil, and Leonxlnx — these are generous, high-craft contributions to the open-source agent ecosystem.
 
 ## Contributing
 

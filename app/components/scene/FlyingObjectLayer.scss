@@ -1,0 +1,28 @@
+// Fixed decorative layer for the Three.js flying object. Sits above page
+// content (so it can travel between sections and dock at the Projects stage)
+// but below the menu, section nav, scroll progress and cursor layers. The
+// component itself only mounts on fine-pointer, ≥1024px, no-preference
+// environments, so no reduced-motion override is needed here.
+.fly-object-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  pointer-events: none;
+  overflow: hidden;
+  contain: layout paint;
+
+  &__canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    // Purely decorative; the canvas never receives pointer events.
+    pointer-events: none;
+  }
+}
+
+@media print {
+  .fly-object-layer {
+    display: none !important;
+  }
+}

@@ -48,6 +48,9 @@ const TopSection: React.FC = () => {
     // The `id="top"` is referenced by SectionNav's scroll-spy (Home dot) and
     // by scrollToSection("top"). Don't rename without updating SectionNav.
     <section className="top-section" id="top">
+      {/* Zero-size anchor read by FlyingObjectLayer as the object's hero
+          parking spot. Decorative and pointer-transparent. */}
+      <span className="top-section__fly-anchor" data-fly-anchor="hero" aria-hidden="true" />
       <div className="signature">
         <div className="avatar">
           <Image

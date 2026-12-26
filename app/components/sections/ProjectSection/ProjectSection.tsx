@@ -2,229 +2,262 @@
 
 import React, { forwardRef, useCallback, useEffect, useRef, useState } from "react";
 import Image from "next/image";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import clsx from "clsx";
 
 import Button from "../../Button/Button";
 import Section from "../../Section/Section";
 import SectionConfig from "../../../config/SectionConfig";
-import { TiltCard } from "../../TiltCard/TiltCard";
-import MotionDiv from "../../animaiton/MotionDiv";
-import { slideInUp } from "../../animaiton/presets";
 import { getIcon } from "../../icons/Icons";
+import { setActiveProjectIndex } from "../../scene/sceneState";
 import { playSound } from "@/lib/sound";
+import { scrollToElementCentered } from "@/lib/scrollToSection";
 import Projects from "@/app/config/ProjectsConfig";
 import "./ProjectSection.scss";
 
 const projectSectionConfig = SectionConfig.find((section) => section.key === "projects")!;
 
 /**
- * Carousel of project cover cards + an active-project inspection pane below.
- * The carousel cards use the shared TiltCard wrapper so the cursor-driven 3D
- * tilt matches the Reviews/Experience cards. The inspect pane re-mounts on
- * selection change via a key, so the `slideInUp` preset re-runs the entrance
- * animation each time the user picks a different project.
+ * Projects as a scrollytelling "sticky figure + normal-scroll steps":
+ *
+ *   Desktop, no reduced-motion preference:
+ *     left  = sticky visual stage (active project's cover + chapter rail),
+ *     right = normal-scrolling project rows (one project per beat).
+ *     There is NO pinning per project and NO wheel/touch interception — the
+ *     section is only as tall as its content, so a quick flick passes straight
+ *     through to About/Experience.
+ *
+ *   Mobile / reduced motion / no JS:
+ *     the grid stacks into self-contained cards with their own cover, title,
+ *     description and links. The stage is hidden in that layout, which is the
+ *     static "illustrated article" fallback recommended for scrollytelling.
+ *
+ * The active row is the one nearest the viewport's reading line (50%), found
+ * with an IntersectionObserver over a narrow centre band (never a scroll
+ * listener). Selecting a chapter rail control scrolls that row to centre via
+ * the shared Lenis-aware helper. The active index is also published to the
+ * WebGL scene store so the background accent + flying object react to the
+ * active project.
  */
+
+const ACTIVE_BAND = "-45% 0px -45% 0px";
+// How long to ignore observer updates while a rail click's smooth scroll
+// travels across intermediate rows. After it expires we re-derive the active
+// row from layout, so an interrupted scroll cannot leave the stage stale.
+const RAIL_SCROLL_LOCK_MS = 1000;
+
 const ProjectSection = forwardRef<HTMLDivElement>((_, ref) => {
-  const [selectedIndex, setSelectedIndex] = useState(0);
-  const carouselRef = useRef<HTMLDivElement | null>(null);
-  const isScrollingRef = useRef(false);
+  const [activeIndex, setActiveIndex] = useState(0);
+  const rowRefs = useRef<Array<HTMLLIElement | null>>([]);
+  const lockUntilRef = useRef(0);
+  const lockTimeoutRef = useRef<number | null>(null);
+  const count = Projects.length;
 
-  // Programmatic scroll-to-index handler (used by arrow clicks & pagination dots)
-  const scrollToIndex = useCallback((index: number) => {
-    const container = carouselRef.current;
-    if (!container) return;
+  // Publish the active project to the shared WebGL scene state.
+  useEffect(() => {
+    setActiveProjectIndex(activeIndex);
+  }, [activeIndex]);
 
-    isScrollingRef.current = true;
-    const cardElement = container.children[index] as HTMLElement;
-    if (cardElement) {
-      // Center the active card in the viewport
-      const leftPosition =
-        cardElement.offsetLeft - container.offsetWidth / 2 + cardElement.offsetWidth / 2;
-      container.scrollTo({
-        left: leftPosition,
-        behavior: "smooth",
-      });
-    }
-    setSelectedIndex(index);
-    playSound("select");
+  useEffect(
+    () => () => {
+      if (lockTimeoutRef.current !== null) window.clearTimeout(lockTimeoutRef.current);
+      lockTimeoutRef.current = null;
+      setActiveProjectIndex(0);
+    },
+    []
+  );
 
-    // Release scroll block after smooth scrolling animation completes
-    setTimeout(() => {
-      isScrollingRef.current = false;
-    }, 450);
-  }, []);
+  // The row that owns the viewport's reading line (nearest row centre).
+  const pickActiveIndex = useCallback((): number | null => {
+    const readingLine = window.innerHeight * 0.5;
+    let bestIndex: number | null = null;
+    let bestDistance = Infinity;
 
-  // Scroll listener to update selectedIndex on manual scroll/swipe
-  const handleScroll = () => {
-    if (isScrollingRef.current) return;
-    const container = carouselRef.current;
-    if (!container) return;
-
-    const containerCenter = container.scrollLeft + container.offsetWidth / 2;
-    let closestIndex = 0;
-    let minDistance = Infinity;
-
-    Array.from(container.children).forEach((child, index) => {
-      const card = child as HTMLElement;
-      const cardCenter = card.offsetLeft + card.offsetWidth / 2;
-      const distance = Math.abs(containerCenter - cardCenter);
-      if (distance < minDistance) {
-        minDistance = distance;
-        closestIndex = index;
+    rowRefs.current.forEach((row, index) => {
+      if (!row) return;
+      const rect = row.getBoundingClientRect();
+      if (rect.bottom <= 0 || rect.top >= window.innerHeight) return;
+      const distance = Math.abs(rect.top + rect.height / 2 - readingLine);
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        bestIndex = index;
       }
     });
 
-    if (closestIndex !== selectedIndex) {
-      setSelectedIndex(closestIndex);
-      playSound("hover");
-    }
-  };
-
-  // Keyboard navigation listener (Arrow keys + Enter)
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "ArrowRight") {
-        const nextIndex = (selectedIndex + 1) % Projects.length;
-        scrollToIndex(nextIndex);
-      } else if (e.key === "ArrowLeft") {
-        const nextIndex = (selectedIndex - 1 + Projects.length) % Projects.length;
-        scrollToIndex(nextIndex);
-      } else if (e.key === "Enter" || e.key === " ") {
-        const activeProj = Projects[selectedIndex];
-        if (activeProj.links.length > 0) {
-          e.preventDefault();
-          playSound("select");
-          window.open(activeProj.links[0].link, "_blank", "noopener,noreferrer");
-        }
-      }
-    };
-
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [selectedIndex, scrollToIndex]);
-
-  // Adjust scroll position if container is resized/initialized
-  useEffect(() => {
-    // Timeout to ensure offset positions are fully rendered in the DOM
-    const t = setTimeout(() => {
-      const container = carouselRef.current;
-      if (!container) return;
-      const cardElement = container.children[selectedIndex] as HTMLElement;
-      if (cardElement) {
-        const leftPosition =
-          cardElement.offsetLeft - container.offsetWidth / 2 + cardElement.offsetWidth / 2;
-        container.scrollLeft = leftPosition;
-      }
-    }, 100);
-    return () => clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    return bestIndex;
   }, []);
 
-  const activeProject = Projects[selectedIndex];
+  // Observe a narrow centre band; rows are contiguous and taller than the
+  // band, so every crossing fires while at most one row owns the reading line.
+  useEffect(() => {
+    if (typeof IntersectionObserver === "undefined") return;
+    const rows = rowRefs.current.filter((row): row is HTMLLIElement => row !== null);
+    if (rows.length === 0) return;
+
+    const updateFromLayout = () => {
+      if (performance.now() < lockUntilRef.current) return;
+      const next = pickActiveIndex();
+      if (next !== null) setActiveIndex(next);
+    };
+
+    const observer = new IntersectionObserver(updateFromLayout, {
+      rootMargin: ACTIVE_BAND,
+      threshold: 0,
+    });
+    rows.forEach((row) => observer.observe(row));
+
+    // Handle a page loaded/restored with Projects already mid-viewport.
+    updateFromLayout();
+
+    return () => observer.disconnect();
+  }, [count, pickActiveIndex]);
+
+  const handleSelect = useCallback(
+    (index: number) => {
+      const row = rowRefs.current[index];
+      if (!row) return;
+
+      setActiveIndex(index);
+      playSound("select");
+
+      lockUntilRef.current = performance.now() + RAIL_SCROLL_LOCK_MS;
+      if (lockTimeoutRef.current !== null) window.clearTimeout(lockTimeoutRef.current);
+      lockTimeoutRef.current = window.setTimeout(() => {
+        lockTimeoutRef.current = null;
+        const next = pickActiveIndex();
+        if (next !== null) setActiveIndex(next);
+      }, RAIL_SCROLL_LOCK_MS);
+
+      scrollToElementCentered(row);
+    },
+    [pickActiveIndex]
+  );
+
+  const activeProject = Projects[activeIndex];
 
   return (
     <Section ref={ref} sectionConfig={projectSectionConfig} extraClass="project-section">
-      <div className="project-carousel">
-        <button
-          className="project-carousel-btn prev"
-          onClick={() => {
-            const prevIndex = (selectedIndex - 1 + Projects.length) % Projects.length;
-            scrollToIndex(prevIndex);
-          }}
-          aria-label="Select previous project"
-        >
-          <ChevronLeft />
-        </button>
-
-        <div className="project-carousel-viewport">
-          <div className="project-carousel-list" ref={carouselRef} onScroll={handleScroll}>
-            {Projects.map((project, index) => (
-              <TiltCard
-                key={project.name}
-                className={`tilt-card project-card ${index === selectedIndex ? "selected" : ""}`}
-              >
-                <button
-                  type="button"
-                  className="project-card-cover"
-                  onClick={() => scrollToIndex(index)}
-                  aria-label={`Select ${project.name}`}
-                  aria-pressed={index === selectedIndex}
-                >
-                  <Image
-                    className="project-card-image"
-                    src={project.coverImage}
-                    alt={`${project.name} cover`}
-                    fill
-                    sizes="(min-width: 768px) 210px, 170px"
-                    priority={index === 0}
-                  />
-                  <div className="project-card-overlay">
-                    <div className="project-card-icon">{project.icon}</div>
-                    <span className="project-card-name">{project.name}</span>
-                  </div>
-                </button>
-              </TiltCard>
-            ))}
-          </div>
-        </div>
-
-        <button
-          className="project-carousel-btn next"
-          onClick={() => {
-            const nextIndex = (selectedIndex + 1) % Projects.length;
-            scrollToIndex(nextIndex);
-          }}
-          aria-label="Select next project"
-        >
-          <ChevronRight />
-        </button>
-      </div>
-
-      <div className="project-pagination-dots">
-        {Projects.map((_, index) => (
-          <button
-            key={Projects[index].name}
-            className={`project-pagination-dot ${index === selectedIndex ? "active" : ""}`}
-            onClick={() => scrollToIndex(index)}
-            aria-label={`Go to project ${index + 1}`}
-          />
-        ))}
-      </div>
-
-      <div className="project-inspect glass-card">
-        <MotionDiv key={selectedIndex} variants={slideInUp} className="project-inspect-content">
-          <div className="project-inspect-header">
-            <div className="project-inspect-icon">{activeProject.icon}</div>
-            <div className="project-inspect-title-group">
-              <h3 className="project-inspect-title">{activeProject.name}</h3>
-              <h4 className="project-inspect-duration">
-                {getIcon("schedule")}
-                <span>{activeProject.duration}</span>
-              </h4>
-            </div>
-          </div>
-
-          <div className="project-inspect-body">
-            <p className="project-inspect-description">{activeProject.description}</p>
-          </div>
-
-          {activeProject.links.length > 0 && (
-            <div className="project-inspect-buttons">
-              {activeProject.links.map((link) => (
-                <Button
-                  key={link.link}
-                  href={link.link}
-                  external
-                  variant="secondary"
-                  icon={link.icon}
-                  className="project-inspect-button"
-                >
-                  {link.tooltip}
-                </Button>
+      <div className="project-story" data-active-index={activeIndex}>
+        <aside className="project-stage">
+          <div className="project-stage__frame glass-card">
+            <div className="project-stage__media" aria-hidden="true">
+              {Projects.map((project, index) => (
+                <Image
+                  key={project.name}
+                  className={clsx("project-stage__image", index === activeIndex && "is-active")}
+                  src={project.coverImage}
+                  alt=""
+                  fill
+                  sizes="(min-width: 1024px) 42vw, 100vw"
+                />
               ))}
+              <span className="project-stage__scrim" aria-hidden="true" />
+              <div className="project-stage__caption">
+                <span className="project-stage__count">
+                  {String(activeIndex + 1).padStart(2, "0")}
+                  <span aria-hidden="true"> / </span>
+                  {String(count).padStart(2, "0")}
+                </span>
+                <span className="project-stage__caption-name">
+                  {activeProject.icon}
+                  <span>{activeProject.name}</span>
+                </span>
+              </div>
+              <span className="project-stage__dock" data-fly-anchor="projects" aria-hidden="true" />
             </div>
-          )}
-        </MotionDiv>
+          </div>
+
+          <div className="project-stage__controls">
+            <span className="project-stage__hint" aria-hidden="true">
+              Scroll to explore
+            </span>
+            <div className="project-stage__rail" role="group" aria-label="Project chapters">
+              {Projects.map((project, index) => {
+                const isActive = index === activeIndex;
+                return (
+                  <button
+                    key={project.name}
+                    type="button"
+                    className={clsx("project-stage__dot", isActive && "is-active")}
+                    aria-label={`Scroll to ${project.name}`}
+                    aria-current={isActive ? "true" : undefined}
+                    onClick={() => handleSelect(index)}
+                  >
+                    <span className="project-stage__dot-bar" aria-hidden="true" />
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </aside>
+
+        <ol className="project-list">
+          {Projects.map((project, index) => {
+            const isActive = index === activeIndex;
+            return (
+              <li
+                key={project.name}
+                ref={(node) => {
+                  rowRefs.current[index] = node;
+                }}
+                id={`project-${index + 1}`}
+                className={clsx("project-row", isActive && "is-active")}
+                data-project-index={index}
+              >
+                <article
+                  className="project-row__article"
+                  aria-labelledby={`project-title-${index}`}
+                >
+                  <div className="project-row__media">
+                    <Image
+                      className="project-row__image"
+                      src={project.coverImage}
+                      alt={`${project.name} cover`}
+                      fill
+                      sizes="(min-width: 768px) 640px, 100vw"
+                    />
+                  </div>
+
+                  <header className="project-row__header">
+                    <span className="project-row__number" aria-hidden="true">
+                      {String(index + 1).padStart(2, "0")}
+                    </span>
+                    <div className="project-row__heading">
+                      <h3 id={`project-title-${index}`} className="project-row__title">
+                        <span className="project-row__icon" aria-hidden="true">
+                          {project.icon}
+                        </span>
+                        <span>{project.name}</span>
+                      </h3>
+                      <p className="project-row__meta">
+                        {getIcon("schedule", "project-row__meta-icon")}
+                        <span>{project.duration}</span>
+                      </p>
+                    </div>
+                  </header>
+
+                  <p className="project-row__description">{project.description}</p>
+
+                  {project.links.length > 0 && (
+                    <div className="project-row__links">
+                      {project.links.map((link, linkIndex) => (
+                        <Button
+                          key={`${project.name}-${linkIndex}-${link.link}`}
+                          href={link.link}
+                          external
+                          variant="secondary"
+                          icon={link.icon}
+                          className="project-row__link"
+                        >
+                          {link.tooltip}
+                        </Button>
+                      ))}
+                    </div>
+                  )}
+                </article>
+              </li>
+            );
+          })}
+        </ol>
       </div>
     </Section>
   );

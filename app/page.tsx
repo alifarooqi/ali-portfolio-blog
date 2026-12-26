@@ -5,10 +5,12 @@ import AboutSection from "./components/sections/AboutSection/AboutSection";
 import ExperienceSection from "./components/sections/ExperienceSection/ExperienceSection";
 import ContactSection from "./components/sections/ContactSection/ContactSection";
 import SectionNav from "./components/SectionNav/SectionNav";
+import FlyingObjectLayer from "./components/scene/FlyingObjectLayer";
 
 export default function Page() {
   return (
     <>
+      <FlyingObjectLayer />
       <TopSection />
       <ProjectSection />
       <AboutSection />
