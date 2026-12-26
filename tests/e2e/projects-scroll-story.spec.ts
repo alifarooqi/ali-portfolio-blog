@@ -290,6 +290,25 @@ test.describe("projects stacked fallback (mobile)", () => {
       }
     }
 
+    const firstRow = page.locator(".project-row").first();
+    await expect(firstRow.locator(".project-row__title")).toHaveCSS(
+      "justify-content",
+      "flex-start"
+    );
+    const stackedAlignment = await firstRow.evaluate((row) => {
+      const rect = (selector: string) => row.querySelector(selector)!.getBoundingClientRect();
+      const media = rect(".project-row__media");
+      const card = rect(".project-row__article");
+      const number = rect(".project-row__number");
+      const title = rect(".project-row__title");
+      return {
+        mediaCenterDelta: Math.abs((media.left + media.right) / 2 - (card.left + card.right) / 2),
+        titleGap: title.left - number.right,
+      };
+    });
+    expect(stackedAlignment.mediaCenterDelta).toBeLessThanOrEqual(1.5);
+    expect(stackedAlignment.titleGap).toBeLessThanOrEqual(20);
+
     const overflow = await page.evaluate(() => {
       window.scrollTo(50, 0);
       const x = window.scrollX;
