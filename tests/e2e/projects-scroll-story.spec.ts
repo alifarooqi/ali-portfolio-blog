@@ -63,6 +63,7 @@ test.describe("projects scrollytelling", () => {
       "data-active-index",
       String(secondIndex)
     );
+    await expect(page.locator("#projects .section-content")).toHaveCSS("opacity", "1");
     await expect(rows.nth(secondIndex)).toHaveClass(/is-active/);
     await expect(dots.nth(secondIndex)).toHaveAttribute("aria-current", "true");
     const stageTopAtSecond = await page
