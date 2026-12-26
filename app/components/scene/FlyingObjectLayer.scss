@@ -19,6 +19,18 @@
     // Purely decorative; the canvas never receives pointer events.
     pointer-events: none;
   }
+
+  // Projects corner anchor: the bottom-left corner of the viewport, inside
+  // the fixed layer so page transforms/section entrance animations never move
+  // it. The tick loop parks the scaled neural core just inside this corner.
+  &__projects-dock {
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    width: 0;
+    height: 0;
+    pointer-events: none;
+  }
 }
 
 @media print {

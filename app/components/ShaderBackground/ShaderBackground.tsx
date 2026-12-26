@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { SCENE_PALETTE, hexToRgb, type Rgb } from "../scene/scenePalette";
+import { SCENE_PALETTE, hexToRgb, projectAccentHex, type Rgb } from "../scene/scenePalette";
 import { sceneVisual } from "../scene/sceneState";
 import "./ShaderBackground.scss";
 
@@ -420,14 +420,12 @@ export default function ShaderBackground() {
     };
 
     // --- Theme detection ---
-    const getPalette = () =>
-      document.documentElement.classList.contains("dark")
-        ? SCENE_PALETTE.dark
-        : SCENE_PALETTE.light;
-    let restAccent: Rgb = hexToRgb(getPalette().accents[0]);
+    const isDark = () => document.documentElement.classList.contains("dark");
+    const getPalette = () => (isDark() ? SCENE_PALETTE.dark : SCENE_PALETTE.light);
+    let restAccent: Rgb = hexToRgb(projectAccentHex(isDark() ? "dark" : "light", 0, 1));
     const applyPalette = () => {
       const p = getPalette();
-      restAccent = hexToRgb(p.accents[0]);
+      restAccent = hexToRgb(projectAccentHex(isDark() ? "dark" : "light", 0, 1));
       gl.uniform3f(uniforms.uColorA, p.a[0], p.a[1], p.a[2]);
       gl.uniform3f(uniforms.uColorB, p.b[0], p.b[1], p.b[2]);
       gl.uniform3f(uniforms.uColorC, p.c[0], p.c[1], p.c[2]);
