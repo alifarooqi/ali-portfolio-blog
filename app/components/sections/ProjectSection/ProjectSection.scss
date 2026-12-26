@@ -47,8 +47,12 @@
   // no JS) and hidden on desktop where the sticky stage owns the visual.
   .project-row__media {
     position: relative;
+    // Match the cover's intrinsic ratio via --project-cover-ratio (set
+    // per project). Capped to a max height so a portrait cover stays a sane
+    // card height on tablet without cropping the artwork.
     width: 100%;
-    aspect-ratio: 16 / 10;
+    max-width: min(100%, calc(420px * var(--project-cover-ratio, 1.3333)));
+    aspect-ratio: var(--project-cover-ratio, 4 / 3);
     border-radius: 12px;
     overflow: hidden;
     // Tinted placeholder backdrop: the starter's committed covers are
@@ -197,7 +201,7 @@
   .project-stage__media {
     position: relative;
     width: 100%;
-    aspect-ratio: 4 / 3;
+    aspect-ratio: var(--project-cover-ratio, 4 / 3);
     overflow: hidden;
     border-radius: inherit;
     background:
@@ -276,17 +280,6 @@
       flex-shrink: 0;
       font-size: 1.05em;
     }
-  }
-
-  // Zero-size anchor read by FlyingObjectLayer — the object centres here on
-  // the top-left corner of the frame.
-  .project-stage__dock {
-    position: absolute;
-    left: 0;
-    top: 1.25rem;
-    width: 0;
-    height: 0;
-    pointer-events: none;
   }
 
   .project-stage__controls {
@@ -378,8 +371,7 @@
     }
 
     .project-row__media {
-      aspect-ratio: 16 / 9;
-      max-height: 360px;
+      max-width: min(100%, calc(440px * var(--project-cover-ratio, 1.3333)));
       border-radius: 14px;
     }
 
@@ -420,8 +412,18 @@
     .project-stage {
       display: block;
       position: sticky;
-      top: clamp(5rem, 16vh, 9rem);
+      // Leave room below the sticky stage for controls even on short
+      // laptop viewports (e.g. 1280×720); 10vh ≈ 72–90px at desktop sizes.
+      top: clamp(4rem, 10vh, 8rem);
       align-self: start;
+    }
+
+    // Cap the stage (and its aligned controls row) to the available viewport
+    // height so the chapter rail stays above the fold on short laptops. The
+    // width derives from the cover ratio, so the image keeps its shape.
+    .project-stage__frame,
+    .project-stage__controls {
+      max-width: calc((100svh - 15rem) * var(--project-cover-ratio, 1.3333));
     }
 
     .project-stage__frame {

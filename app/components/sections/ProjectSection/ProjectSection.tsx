@@ -8,7 +8,8 @@ import Button from "../../Button/Button";
 import Section from "../../Section/Section";
 import SectionConfig from "../../../config/SectionConfig";
 import { getIcon } from "../../icons/Icons";
-import { setActiveProjectIndex } from "../../scene/sceneState";
+import type { CSSProperties } from "react";
+import { setActiveProjectIndex, setProjectCount } from "../../scene/sceneState";
 import { playSound } from "@/lib/sound";
 import { scrollToElementCentered } from "@/lib/scrollToSection";
 import Projects from "@/app/config/ProjectsConfig";
@@ -44,6 +45,16 @@ const ACTIVE_BAND = "-45% 0px -45% 0px";
 // travels across intermediate rows. After it expires we re-derive the active
 // row from layout, so an interrupted scroll cannot leave the stage stale.
 const RAIL_SCROLL_LOCK_MS = 1000;
+// Fallback media box ratio when a project omits `coverAspectRatio`.
+const DEFAULT_COVER_ASPECT_RATIO = 4 / 3;
+
+function coverStyle(project: (typeof Projects)[number]): CSSProperties {
+  const raw = project.coverAspectRatio;
+  const ratio = raw && Number.isFinite(raw) && raw > 0 ? raw : DEFAULT_COVER_ASPECT_RATIO;
+  return {
+    "--project-cover-ratio": ratio,
+  } as CSSProperties;
+}
 
 const ProjectSection = forwardRef<HTMLDivElement>((_, ref) => {
   const [activeIndex, setActiveIndex] = useState(0);
@@ -56,6 +67,13 @@ const ProjectSection = forwardRef<HTMLDivElement>((_, ref) => {
   useEffect(() => {
     setActiveProjectIndex(activeIndex);
   }, [activeIndex]);
+
+  // Publish the project count so runtime accent generation spreads hues
+  // around the wheel for this exact list length.
+  useEffect(() => {
+    setProjectCount(count);
+    return () => setProjectCount(1);
+  }, [count]);
 
   useEffect(
     () => () => {
@@ -137,7 +155,7 @@ const ProjectSection = forwardRef<HTMLDivElement>((_, ref) => {
   return (
     <Section ref={ref} sectionConfig={projectSectionConfig} extraClass="project-section">
       <div className="project-story" data-active-index={activeIndex}>
-        <aside className="project-stage">
+        <aside className="project-stage" style={coverStyle(activeProject)}>
           <div className="project-stage__frame glass-card">
             <div className="project-stage__media" aria-hidden="true">
               {Projects.map((project, index) => (
@@ -162,7 +180,6 @@ const ProjectSection = forwardRef<HTMLDivElement>((_, ref) => {
                   <span>{activeProject.name}</span>
                 </span>
               </div>
-              <span className="project-stage__dock" data-fly-anchor="projects" aria-hidden="true" />
             </div>
           </div>
 
@@ -207,7 +224,7 @@ const ProjectSection = forwardRef<HTMLDivElement>((_, ref) => {
                   className="project-row__article"
                   aria-labelledby={`project-title-${index}`}
                 >
-                  <div className="project-row__media">
+                  <div className="project-row__media" style={coverStyle(project)}>
                     <Image
                       className="project-row__image"
                       src={project.coverImage}

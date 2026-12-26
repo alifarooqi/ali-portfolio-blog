@@ -3,8 +3,19 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import type * as ThreeTypes from "three";
 import { clamp, computeFlight, type FlightPhase } from "./flyPath";
-import { SCENE_PALETTE, hexToRgb, type Rgb, type ScenePalette } from "./scenePalette";
-import { getActiveProjectIndex, resetSceneVisual, sceneVisual } from "./sceneState";
+import {
+  SCENE_PALETTE,
+  hexToRgb,
+  projectAccentHex,
+  type Rgb,
+  type ScenePalette,
+} from "./scenePalette";
+import {
+  getActiveProjectIndex,
+  getProjectCount,
+  resetSceneVisual,
+  sceneVisual,
+} from "./sceneState";
 import "./FlyingObjectLayer.scss";
 
 /**
@@ -30,7 +41,9 @@ import "./FlyingObjectLayer.scss";
  *
  * Positions come from two zero-size DOM anchors:
  *   [data-fly-anchor="hero"]     — hero parking spot
- *   [data-fly-anchor="projects"] — sticky stage dock
+ *   [data-fly-anchor="projects"] — fixed bottom-left corner of the fixed layer;
+ *                                   the core parks just inside this corner,
+ *                                   scaled to clear the project cover stage
  */
 
 const SCENE_GATE_QUERY =
@@ -279,7 +292,10 @@ export default function FlyingObjectLayer() {
       const heroAnchor = document.querySelector<HTMLElement>('[data-fly-anchor="hero"]');
       const stageDock = document.querySelector<HTMLElement>('[data-fly-anchor="projects"]');
       const projectsSection = document.getElementById("projects");
+      const stageElement = document.querySelector<HTMLElement>(".project-stage");
       if (!heroAnchor || !stageDock || !projectsSection) return;
+      // Keep the parked core inside the viewport and clear of the stage.
+      const OBJECT_EDGE_MARGIN = 12;
 
       let gl: WebGL2RenderingContext | null = null;
       try {
@@ -319,11 +335,15 @@ export default function FlyingObjectLayer() {
 
       const paletteFor = (isDark: boolean): ScenePalette =>
         isDark ? SCENE_PALETTE.dark : SCENE_PALETTE.light;
-      let palette = paletteFor(document.documentElement.classList.contains("dark"));
-      const accentRgb: Rgb = hexToRgb(palette.accents[0]);
+      const initialTheme = document.documentElement.classList.contains("dark") ? "dark" : "light";
+      let palette = paletteFor(initialTheme === "dark");
+      // Project accents are generated at runtime from the project count, so
+      // any list length gets its own evenly spaced hue progression.
+      const initialAccent = projectAccentHex(initialTheme, 0, 1);
+      const accentRgb: Rgb = hexToRgb(initialAccent);
 
-      const currentAccent = new THREE.Color(palette.accents[0]);
-      const targetAccent = new THREE.Color(palette.accents[0]);
+      const currentAccent = new THREE.Color(initialAccent);
+      const targetAccent = new THREE.Color(initialAccent);
 
       // --- Geometries + materials
       const geometries: ThreeTypes.BufferGeometry[] = [];
@@ -668,6 +688,16 @@ export default function FlyingObjectLayer() {
         const heroRect = heroAnchor.getBoundingClientRect();
         const dockRect = stageDock.getBoundingClientRect();
         const projectsRect = projectsSection.getBoundingClientRect();
+        const stageLeft = stageElement?.getBoundingClientRect().left ?? 0;
+
+        // Park just inside the bottom-left corner. On narrower desktops the
+        // stage starts close to the viewport edge, so shrink the core only
+        // as much as needed for its halo/arcs + margins to sit left of it.
+        const baseRadius = 1.86 * basePx;
+        const projectScale = stageElement
+          ? clamp((stageLeft - OBJECT_EDGE_MARGIN * 2) / (2 * baseRadius), 0.55, 1)
+          : 1;
+        const parkedRadius = baseRadius * projectScale;
 
         const flight = computeFlight({
           scrollY,
@@ -678,9 +708,10 @@ export default function FlyingObjectLayer() {
             y: heroRect.top + scrollY + heroRect.height / 2,
           },
           stageDock: {
-            x: dockRect.left + dockRect.width / 2,
-            y: dockRect.top + dockRect.height / 2,
+            x: dockRect.left + parkedRadius + OBJECT_EDGE_MARGIN,
+            y: dockRect.top - parkedRadius - OBJECT_EDGE_MARGIN,
           },
+          projectScale,
           projectsTopDoc: projectsRect.top + scrollY,
           projectsBottomDoc: projectsRect.bottom + scrollY,
         });
@@ -693,10 +724,14 @@ export default function FlyingObjectLayer() {
         // Project accents/poses only apply while the object is docked at the
         // Projects stage (and as it exits). Hero/travel always use accent 0,
         // so scrolling back up from a later project never leaves a stray
-        // accent parked in the hero.
+        // accent parked in the hero. Hues are generated at runtime from the
+        // live project count and loop after the full cycle.
         const accentIndex = flight.phase === "hero" || flight.phase === "travel" ? 0 : activeIndex;
-        const accentClamped = clamp(accentIndex, 0, palette.accents.length - 1);
-        const accentHex = palette.accents[accentClamped % palette.accents.length];
+        const accentHex = projectAccentHex(
+          isDark ? "dark" : "light",
+          accentIndex,
+          getProjectCount()
+        );
         targetAccent.set(accentHex);
         const targetRgb = hexToRgb(accentHex);
 
@@ -711,22 +746,21 @@ export default function FlyingObjectLayer() {
         for (let c = 0; c < 3; c++) {
           accentRgb[c] += (targetRgb[c] - accentRgb[c]) * colorSmooth;
         }
-        const poseTarget = clamp(accentClamped, 0, 2) - 1;
+        const poseTarget = (accentIndex % 3) - 1;
         currentPose += (poseTarget - currentPose) * (1 - Math.exp(-dt * 4));
 
         const strength = flight.strength * appear;
 
-        const objectRadius = 1.86 * basePx;
-        const margin = 8;
+        const objectRadius = 1.86 * basePx * flight.scale;
         const cx = clamp(
           flight.x,
-          objectRadius + margin,
-          Math.max(objectRadius + margin, vw - objectRadius - margin)
+          objectRadius + OBJECT_EDGE_MARGIN,
+          Math.max(objectRadius + OBJECT_EDGE_MARGIN, vw - objectRadius - OBJECT_EDGE_MARGIN)
         );
         const cy = clamp(
           flight.y,
-          objectRadius + margin,
-          Math.max(objectRadius + margin, vh - objectRadius - margin)
+          objectRadius + OBJECT_EDGE_MARGIN,
+          Math.max(objectRadius + OBJECT_EDGE_MARGIN, vh - objectRadius - OBJECT_EDGE_MARGIN)
         );
 
         // Feed the shared bridge + write our own canvas opacity.
@@ -853,6 +887,11 @@ export default function FlyingObjectLayer() {
   return (
     <div ref={layerRef} className="fly-object-layer" aria-hidden="true">
       <canvas ref={canvasRef} className="fly-object-layer__canvas" />
+      <span
+        className="fly-object-layer__projects-dock"
+        data-fly-anchor="projects"
+        aria-hidden="true"
+      />
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { SCENE_PALETTE, hexToRgb, type Rgb } from "./scenePalette";
+import { hexToRgb, projectAccentHex, type Rgb } from "./scenePalette";
 
 /**
  * Tiny mutable bridge between the DOM/React side (ProjectSection), the
@@ -18,7 +18,7 @@ export interface SceneVisual {
   accent: Rgb;
 }
 
-const initialAccent = hexToRgb(SCENE_PALETTE.light.accents[0]);
+const initialAccent = hexToRgb(projectAccentHex("light", 0, 1));
 
 export const sceneVisual: SceneVisual = {
   x: 0.5,
@@ -28,6 +28,7 @@ export const sceneVisual: SceneVisual = {
 };
 
 let activeProjectIndex = 0;
+let projectCount = 1;
 
 export function setActiveProjectIndex(index: number): void {
   activeProjectIndex = Number.isFinite(index) ? Math.max(0, Math.trunc(index)) : 0;
@@ -35,6 +36,19 @@ export function setActiveProjectIndex(index: number): void {
 
 export function getActiveProjectIndex(): number {
   return activeProjectIndex;
+}
+
+/**
+ * Number of projects the Projects section rendered. Runtime accent generation
+ * spreads hues around the wheel relative to this count, so changing the
+ * project list redistributes colours without editing the palette.
+ */
+export function setProjectCount(count: number): void {
+  projectCount = Number.isFinite(count) ? Math.max(1, Math.trunc(count)) : 1;
+}
+
+export function getProjectCount(): number {
+  return projectCount;
 }
 
 export function resetSceneVisual(): void {

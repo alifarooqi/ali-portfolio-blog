@@ -85,10 +85,12 @@ test.describe("projects scrollytelling", () => {
       .evaluate((el) => Math.round(el.getBoundingClientRect().top));
 
     // Sticky: the stage stays pinned near the top while the page scrolls by
-    // hundreds of pixels. (Allow a few px for Section's -5px active shift.)
+    // hundreds of pixels. (Allow a few px for Section's -5px active shift,
+    // plus the natural release when the taller portrait stage reaches the
+    // bottom of the list container on the final row.)
     expect(stageTopAtLast).toBeGreaterThan(40);
     expect(stageTopAtLast).toBeLessThan(180);
-    expect(Math.abs(stageTopAtLast - stageTopAtSecond)).toBeLessThanOrEqual(8);
+    expect(Math.abs(stageTopAtLast - stageTopAtSecond)).toBeLessThanOrEqual(40);
 
     // Active stage image has swapped to the last project's cover.
     const stageImages = page.locator(".project-stage__image");
@@ -97,6 +99,64 @@ test.describe("projects scrollytelling", () => {
     if (lastIndex !== 0) {
       await expect(stageImages.nth(0)).not.toHaveClass(/is-active/);
     }
+
+    expect(errors).toEqual([]);
+  });
+
+  test("project covers keep their ratio and the parked core clears the stage", async ({ page }) => {
+    const errors = collectUnexpectedConsoleErrors(page);
+    await page.goto("/");
+    await scrollToRowCenter(page, 1);
+    await expect(page.locator(".fly-object-layer")).toHaveAttribute("data-phase", "project");
+
+    await expect
+      .poll(() =>
+        page
+          .locator(".project-stage__image.is-active")
+          .evaluate((el: HTMLImageElement) => el.naturalWidth)
+      )
+      .toBeGreaterThan(0);
+
+    const geometry = await page.evaluate(() => {
+      const rect = (selector: string) => {
+        const el = document.querySelector(selector);
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        return {
+          left: r.left,
+          right: r.right,
+          top: r.top,
+          bottom: r.bottom,
+          width: r.width,
+          height: r.height,
+        };
+      };
+      const image = document.querySelector(
+        ".project-stage__image.is-active"
+      ) as HTMLImageElement | null;
+      return {
+        stage: rect(".project-stage"),
+        media: rect(".project-stage__media"),
+        controls: rect(".project-stage__controls"),
+        dock: rect('[data-fly-anchor="projects"]'),
+        viewport: { width: window.innerWidth, height: window.innerHeight },
+        intrinsic: image ? image.naturalWidth / image.naturalHeight : null,
+      };
+    });
+
+    // The stage frame follows each cover's intrinsic aspect ratio (within 5%
+    // so a rounded config ratio like 3 / 2 still fits placeholder art).
+    const media = geometry.media!;
+    const intrinsic = geometry.intrinsic!;
+    expect(Math.abs(media.width / media.height - intrinsic) / intrinsic).toBeLessThan(0.05);
+
+    // Controls stay above the fold on the default 1280×720 viewport.
+    expect(geometry.controls!.bottom).toBeLessThanOrEqual(geometry.viewport.height + 1);
+
+    // Projects corner dock is bottom-left; the stage starts clear of it.
+    expect(geometry.dock!.left).toBeLessThanOrEqual(1);
+    expect(geometry.dock!.top).toBeGreaterThanOrEqual(geometry.viewport.height - 1);
+    expect(geometry.stage!.left).toBeGreaterThan(geometry.dock!.left + 20);
 
     expect(errors).toEqual([]);
   });

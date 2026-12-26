@@ -26,6 +26,12 @@ export interface FlightInput {
   heroAnchorDoc: Point;
   /** Projects stage dock centre in viewport coordinates (sticky-aware). */
   stageDock: Point;
+  /**
+   * Size multiplier used while parked in Projects (and carried through exit).
+   * Defaults to 1; the object layer shrinks the core slightly on narrower
+   * desktops so its halo/arcs fit the left gutter beside the cover stage.
+   */
+  projectScale?: number;
   projectsTopDoc: number;
   projectsBottomDoc: number;
 }
@@ -83,6 +89,7 @@ export function computeFlight(input: FlightInput): FlightState {
     projectsTopDoc,
     projectsBottomDoc,
   } = input;
+  const projectScale = clamp(input.projectScale ?? 1, 0.35, 1.25);
 
   const { travelStart, travelEnd, exitStart, exitEnd } = getFlightWindows({
     viewportH,
@@ -118,7 +125,7 @@ export function computeFlight(input: FlightInput): FlightState {
       x,
       y,
       strength: 1,
-      scale: 1 - bulge * 0.06,
+      scale: lerp(1, projectScale, eased) - bulge * 0.06,
       travel: eased,
     };
   }
@@ -129,7 +136,7 @@ export function computeFlight(input: FlightInput): FlightState {
       x: stageDock.x,
       y: stageDock.y,
       strength: 1,
-      scale: 1,
+      scale: projectScale,
       travel: 1,
     };
   }
@@ -142,7 +149,7 @@ export function computeFlight(input: FlightInput): FlightState {
       x: stageDock.x + eased * exitX,
       y: stageDock.y - eased * exitY,
       strength: 1 - eased,
-      scale: 1 - eased * 0.22,
+      scale: projectScale * (1 - eased * 0.22),
       travel: 1,
     };
   }
@@ -152,7 +159,7 @@ export function computeFlight(input: FlightInput): FlightState {
     x: stageDock.x + exitX,
     y: stageDock.y - exitY,
     strength: 0,
-    scale: 0.78,
+    scale: projectScale * 0.78,
     travel: 1,
   };
 }
