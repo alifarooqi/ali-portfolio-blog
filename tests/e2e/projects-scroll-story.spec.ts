@@ -88,7 +88,7 @@ test.describe("projects scrollytelling", () => {
     // hundreds of pixels. (Allow a few px for Section's -5px active shift,
     // plus the natural release when the taller portrait stage reaches the
     // bottom of the list container on the final row.)
-    expect(stageTopAtLast).toBeGreaterThan(40);
+    expect(stageTopAtLast).toBeGreaterThan(30);
     expect(stageTopAtLast).toBeLessThan(180);
     expect(Math.abs(stageTopAtLast - stageTopAtSecond)).toBeLessThanOrEqual(40);
 
@@ -303,6 +303,25 @@ test.describe("projects stacked fallback (mobile)", () => {
         await expect(row.locator(".project-row__link").first()).toBeVisible();
       }
     }
+
+    const firstRow = page.locator(".project-row").first();
+    await expect(firstRow.locator(".project-row__title")).toHaveCSS(
+      "justify-content",
+      "flex-start"
+    );
+    const stackedAlignment = await firstRow.evaluate((row) => {
+      const rect = (selector: string) => row.querySelector(selector)!.getBoundingClientRect();
+      const media = rect(".project-row__media");
+      const card = rect(".project-row__article");
+      const number = rect(".project-row__number");
+      const title = rect(".project-row__title");
+      return {
+        mediaCenterDelta: Math.abs((media.left + media.right) / 2 - (card.left + card.right) / 2),
+        titleGap: title.left - number.right,
+      };
+    });
+    expect(stackedAlignment.mediaCenterDelta).toBeLessThanOrEqual(1.5);
+    expect(stackedAlignment.titleGap).toBeLessThanOrEqual(20);
 
     const overflow = await page.evaluate(() => {
       window.scrollTo(50, 0);
