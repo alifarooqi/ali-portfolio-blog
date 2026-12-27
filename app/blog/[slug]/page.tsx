@@ -6,6 +6,8 @@ import { sanitizeMediumHtml } from "@/lib/sanitize";
 import Breadcrumb from "@/app/components/Breadcrumb/Breadcrumb";
 import AboutWriter from "@/app/components/AboutWriter";
 import CommonConfig from "@/app/config/CommonConfig";
+import { postAccentSlot } from "../blogAccent";
+import BlogNebulaAccent from "../BlogNebulaAccent";
 import "./style.scss";
 
 // Fully static at build: generateStaticParams covers every snapshot slug, and
@@ -70,7 +72,8 @@ async function Blog({ params }: Props) {
   }
 
   return (
-    <section className="blog-post-section">
+    <section className="blog-post-section" data-accent-slot={postAccentSlot(post.slug ?? slug)}>
+      <BlogNebulaAccent initialSlot={postAccentSlot(post.slug ?? slug)} />
       <script
         type="application/ld+json"
         suppressHydrationWarning
