@@ -1,8 +1,14 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { SCENE_PALETTE, hexToRgb, projectAccentHex, type Rgb } from "../scene/scenePalette";
-import { sceneVisual } from "../scene/sceneState";
+import {
+  ACCENT_MAX_CYCLE,
+  SCENE_PALETTE,
+  hexToRgb,
+  projectAccentHex,
+  type Rgb,
+} from "../scene/scenePalette";
+import { getAmbientAccentSlot, sceneVisual, subscribeAmbientAccent } from "../scene/sceneState";
 import "./ShaderBackground.scss";
 
 /**
@@ -42,6 +48,7 @@ type Uniforms = {
   uObject: WebGLUniformLocation | null;
   uObjectStrength: WebGLUniformLocation | null;
   uObjectAccent: WebGLUniformLocation | null;
+  uAmbient: WebGLUniformLocation | null;
 };
 
 const FRAGMENT_SHADER = `
@@ -61,6 +68,7 @@ uniform vec3 uNetworkTint;
 uniform vec2 uObject;
 uniform float uObjectStrength;
 uniform vec3 uObjectAccent;
+uniform float uAmbient;
 
 // 2D simplex noise — Ashima/Stefan Gustavson.
 vec3 permute(vec3 x){ return mod(((x*34.0)+1.0)*x, 289.0); }
@@ -292,6 +300,15 @@ void main(){
   col = mix(col, uColorC, mask2 * 0.85);
   col = mix(col, uColorD, mask3 * 0.4);
 
+  // Non-home routes (blog list + posts): low-amplitude ambient accent wash
+  // across the nebula itself. No second orb is drawn; uAmbient is 0 on home
+  // routes (where the flying core's bloom takes over) and for reduced-motion
+  // visitors on non-blog routes. Light mode uses a lower strength in JS so
+  // the paper backdrop stays readable; dark mode can carry more hue.
+  col = mix(col, uObjectAccent, mask2 * uAmbient);
+  col = mix(col, uObjectAccent, mask3 * uAmbient * 0.55);
+  col += uObjectAccent * mask2 * uAmbient * 0.12;
+
   // Flying neural core: soft accent bloom through the nebula while it is on
   // screen. Kept low-amplitude so text contrast never depends on it.
   vec2 objDelta = (uv - uObject) * vec2(aspect, 1.0);
@@ -312,9 +329,9 @@ void main(){
   vec3 netColor = mix(
     uNetworkTint,
     uObjectAccent,
-    clamp(0.34 + 0.42 * uObjectStrength + 0.24 * nearCore, 0.0, 0.9)
+    clamp(0.34 + 0.42 * uObjectStrength + 0.24 * nearCore + 0.6 * uAmbient, 0.0, 0.9)
   );
-  col = mix(col, netColor, clamp(net * (0.28 + 0.15 * nearCore), 0.0, 0.65));
+  col = mix(col, netColor, clamp(net * (0.28 + 0.15 * nearCore + 0.12 * uAmbient), 0.0, 0.65));
   col += uObjectAccent * net * nearCore * 0.1;
 
   // Subtle vignette to keep content readable.
@@ -417,15 +434,23 @@ export default function ShaderBackground() {
       uObject: gl.getUniformLocation(program, "uObject"),
       uObjectStrength: gl.getUniformLocation(program, "uObjectStrength"),
       uObjectAccent: gl.getUniformLocation(program, "uObjectAccent"),
+      uAmbient: gl.getUniformLocation(program, "uAmbient"),
     };
 
     // --- Theme detection ---
     const isDark = () => document.documentElement.classList.contains("dark");
     const getPalette = () => (isDark() ? SCENE_PALETTE.dark : SCENE_PALETTE.light);
-    let restAccent: Rgb = hexToRgb(projectAccentHex(isDark() ? "dark" : "light", 0, 1));
+    let darkTheme = isDark();
+    let restAccent: Rgb = hexToRgb(projectAccentHex(darkTheme ? "dark" : "light", 0, 1));
+    // Smoothed ambient accent for blog routes; eases toward the active wheel
+    // slot without ever being used while the home page's object layer is on.
+    const ambientCurrent: Rgb = [...restAccent];
+    let ambientTarget: Rgb = [...restAccent];
+    let lastFrameNow = performance.now();
     const applyPalette = () => {
+      darkTheme = isDark();
       const p = getPalette();
-      restAccent = hexToRgb(projectAccentHex(isDark() ? "dark" : "light", 0, 1));
+      restAccent = hexToRgb(projectAccentHex(darkTheme ? "dark" : "light", 0, 1));
       gl.uniform3f(uniforms.uColorA, p.a[0], p.a[1], p.a[2]);
       gl.uniform3f(uniforms.uColorB, p.b[0], p.b[1], p.b[2]);
       gl.uniform3f(uniforms.uColorC, p.c[0], p.c[1], p.c[2]);
@@ -484,17 +509,31 @@ export default function ShaderBackground() {
       mouse.y += (targetMouse.y - mouse.y) * 0.06;
       currentScroll += (targetScroll - currentScroll) * 0.08;
 
+      const dt = Math.min(0.05, Math.max(0, (now - lastFrameNow) / 1000));
+      lastFrameNow = now;
       const t = prefersReducedMotion ? 0 : (now - start) / 1000;
       gl.uniform1f(uniforms.uTime, t);
       gl.uniform2f(uniforms.uMouse, mouse.x, mouse.y);
       gl.uniform1f(uniforms.uScroll, currentScroll);
       // Read the object layer's live screen-space state. When no object layer
       // is mounted (reduced motion, touch, non-home routes) fall back to the
-      // theme's resting accent so the constellation stays on-palette.
+      // resting accent, or the blog route's ambient wheel accent.
       const hasObject = sceneVisual.strength > 0.001;
-      const accent = hasObject ? sceneVisual.accent : restAccent;
+      const ambientSlot = getAmbientAccentSlot();
+      const hasAmbient = !hasObject && ambientSlot !== null;
+      const targetAccent = hasAmbient
+        ? hexToRgb(projectAccentHex(darkTheme ? "dark" : "light", ambientSlot, ACCENT_MAX_CYCLE))
+        : restAccent;
+      ambientTarget = targetAccent;
+      const accentEase = prefersReducedMotion ? 1 : 1 - Math.exp(-dt * 2);
+      for (let c = 0; c < 3; c++) {
+        ambientCurrent[c] += (ambientTarget[c] - ambientCurrent[c]) * accentEase;
+      }
+      const accent = hasObject ? sceneVisual.accent : ambientCurrent;
+      const ambientStrength = hasAmbient ? (darkTheme ? 0.24 : 0.11) : 0;
       gl.uniform2f(uniforms.uObject, sceneVisual.x, sceneVisual.y);
       gl.uniform1f(uniforms.uObjectStrength, hasObject ? sceneVisual.strength : 0);
+      gl.uniform1f(uniforms.uAmbient, ambientStrength);
       gl.uniform3f(uniforms.uObjectAccent, accent[0], accent[1], accent[2]);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
 
@@ -504,9 +543,16 @@ export default function ShaderBackground() {
     };
     raf = requestAnimationFrame(render);
 
+    // Reduced-motion draws a single static frame, so repaint explicitly when
+    // a blog route swaps its ambient accent.
+    const unsubscribeAmbient = prefersReducedMotion
+      ? subscribeAmbientAccent(() => render(performance.now()))
+      : () => {};
+
     // --- Cleanup ---
     return () => {
       cancelAnimationFrame(raf);
+      unsubscribeAmbient();
       canvas.removeEventListener("webglcontextlost", onContextLost);
       window.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("scroll", onScroll);
