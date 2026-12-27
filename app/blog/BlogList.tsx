@@ -27,7 +27,7 @@ const RAIL_SCROLL_LOCK_MS = 1000;
 const SCROLLY_QUERY = "(min-width: 1024px) and (prefers-reduced-motion: no-preference)";
 // On-screen move: strong ease-in-out, under 300ms (per the animation skill).
 const COVER_TRANSITION: Transition = {
-  duration: 0.28,
+  duration: 0.45,
   ease: [0.77, 0, 0.175, 1],
 };
 
@@ -259,7 +259,7 @@ export default function BlogList({ posts }: { posts: MediumPost[] }) {
                   style={accentStyle(postAccent(activePost))}
                   initial={coverInitial}
                   animate={{ x: 0, y: 0, scale: 1, opacity: 1 }}
-                  exit={{ opacity: 0, transition: { duration: 0.16, ease: "easeOut" } }}
+                  exit={{ opacity: 0, transition: { duration: 0.2, ease: "easeOut" } }}
                   transition={COVER_TRANSITION}
                 >
                   {activePost.image ? (
