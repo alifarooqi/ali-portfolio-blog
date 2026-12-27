@@ -4,6 +4,7 @@ import Link from "next/link";
 import Image from "next/image";
 import type { MediumPost } from "@/lib/medium";
 import { playSound } from "@/lib/sound";
+import { postAccentSlot } from "./blogAccent";
 
 // Extracted from the /blog listing (app/blog/page.tsx) so the card can attach
 // hover/click sound handlers as a client component while the page itself stays
@@ -27,6 +28,7 @@ export default function BlogCard({ post }: { post: MediumPost }) {
         !no-underline
         blog-card
       "
+      data-accent-slot={postAccentSlot(post.slug ?? "")}
       onMouseEnter={() => playSound("hover")}
       onClick={() => playSound("select")}
     >
@@ -46,9 +48,7 @@ export default function BlogCard({ post }: { post: MediumPost }) {
       )}
       <div className="p-5">
         <h2 className="text-xl font-semibold">{post.title}</h2>
-        {post.date && (
-          <p className="text-sm mt-1 italic">{new Date(post.date).toDateString()}</p>
-        )}
+        {post.date && <p className="text-sm mt-1 italic">{new Date(post.date).toDateString()}</p>}
         <p className="mt-3 line-clamp-3">{post.subtitle}</p>
       </div>
     </Link>

@@ -1,4 +1,4 @@
-import { hexToRgb, projectAccentHex, type Rgb } from "./scenePalette";
+import { ACCENT_MAX_CYCLE, hexToRgb, projectAccentHex, type Rgb } from "./scenePalette";
 
 /**
  * Tiny mutable bridge between the DOM/React side (ProjectSection), the
@@ -29,6 +29,12 @@ export const sceneVisual: SceneVisual = {
 
 let activeProjectIndex = 0;
 let projectCount = 1;
+let ambientAccentSlot: number | null = null;
+const ambientAccentListeners = new Set<() => void>();
+
+function normalizeAmbientSlot(slot: number): number {
+  return ((Math.trunc(slot) % ACCENT_MAX_CYCLE) + ACCENT_MAX_CYCLE) % ACCENT_MAX_CYCLE;
+}
 
 export function setActiveProjectIndex(index: number): void {
   activeProjectIndex = Number.isFinite(index) ? Math.max(0, Math.trunc(index)) : 0;
@@ -49,6 +55,31 @@ export function setProjectCount(count: number): void {
 
 export function getProjectCount(): number {
   return projectCount;
+}
+
+/**
+ * Non-home routes (the blog index and posts) have no flying object layer, so
+ * they drive the background's accent through this shared 0..11 wheel slot
+ * instead. `null` returns the shader to the resting brand accent.
+ */
+export function getAmbientAccentSlot(): number | null {
+  return ambientAccentSlot;
+}
+
+export function setAmbientAccentSlot(slot: number | null): void {
+  const next = slot === null || !Number.isFinite(slot) ? null : normalizeAmbientSlot(slot);
+  if (next === ambientAccentSlot) return;
+  ambientAccentSlot = next;
+  // ShaderBackground subscribes so a reduced-motion single-frame draw still
+  // repaints when the route's accent changes.
+  ambientAccentListeners.forEach((listener) => listener());
+}
+
+export function subscribeAmbientAccent(listener: () => void): () => void {
+  ambientAccentListeners.add(listener);
+  return () => {
+    ambientAccentListeners.delete(listener);
+  };
 }
 
 export function resetSceneVisual(): void {
