@@ -13,6 +13,12 @@ export interface Project {
   description: React.ReactNode;
   duration: string;
   coverImage: string;
+  /**
+   * Optional intrinsic cover aspect ratio (width / height, e.g. 3 / 4 for a
+   * portrait 448×600 cover). Sizes the stage and mobile card frame so the art
+   * is shown uncropped. Defaults to 4 / 3 when omitted.
+   */
+  coverAspectRatio?: number;
   links: ProjectLink[];
 }
 
@@ -26,6 +32,7 @@ const ProjectsConfig: Project[] = [
     icon: getIcon("smartToy"),
     duration: "2025",
     coverImage: "/images/bg01.webp",
+    coverAspectRatio: 3 / 2, // committed placeholder art is 1728×1117
     description: (
       <>
         Replace this with a short description. Lead with the <b>problem</b>, then the <b>tech</b>{" "}
@@ -45,6 +52,7 @@ const ProjectsConfig: Project[] = [
     icon: getIcon("app"),
     duration: "2024",
     coverImage: "/images/bg02.webp",
+    coverAspectRatio: 3 / 2, // committed placeholder art is 1728×1117
     description: (
       <>
         Replace this with a short description. One or two sentences is plenty — visitors want the
@@ -69,6 +77,7 @@ const ProjectsConfig: Project[] = [
     icon: getIcon("security"),
     duration: "2023",
     coverImage: "/images/bg03.webp",
+    coverAspectRatio: 3 / 2, // committed placeholder art is 1728×1117
     description: (
       <>
         Replace this with a short description. You don&apos;t need to list every feature — focus on
