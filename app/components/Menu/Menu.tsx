@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo, useEffect } from "react";
+import React, { useState, useMemo, useSyncExternalStore } from "react";
 import MenuToggle from "./MenuToggle/MenuToggle";
 import MenuItem, { MenuItemType } from "./MenuItem/MenuItem";
 import ThemeToggleIcon from "./ThemeToggleIcon";
@@ -15,6 +15,29 @@ import "./Menu.scss";
 // order on every route. Section-scroll shortcuts have moved to the home-only
 // <SectionNav /> component (see app/page.tsx). Keep this list route-agnostic
 // so the arc geometry stays constant across pages.
+
+// The Menu's mobile/desktop layout is a media-query read, so expose it via
+// useSyncExternalStore with the same subscribe/getSnapshot/getServerSnapshot
+// shape as the theme + mute hooks. The server snapshot is always false; using
+// it during hydration avoids a mismatch at ≤768px (the old lazy initializer
+// read the real client width on first render, so React discarded and
+// re-rendered the hydrated tree on phones).
+const MOBILE_QUERY = "(max-width: 768px)";
+
+function subscribeToMobileQuery(callback: () => void) {
+  const mql = window.matchMedia(MOBILE_QUERY);
+  mql.addEventListener("change", callback);
+  return () => mql.removeEventListener("change", callback);
+}
+
+function getMobileSnapshot() {
+  return window.matchMedia(MOBILE_QUERY).matches;
+}
+
+function getMobileServerSnapshot() {
+  return false;
+}
+
 const Menu: React.FC = () => {
   const [menuActive, setMenuActive] = useState<boolean>(false);
   const isDark = useIsDarkMode();
@@ -62,19 +85,13 @@ const Menu: React.FC = () => {
   // Media query is the right primitive: the browser fires only when the
   // (max-width: 768px) breakpoint is actually crossed, so we don't have to
   // debounce a resize listener that's checking the same condition ourselves.
-  // Lazy initializer sets the value synchronously on first render (no flash
-  // on mobile + no setState-in-effect). SSR snapshot returns false.
-  const [isMobile, setIsMobile] = useState<boolean>(() => {
-    if (typeof window === "undefined") return false;
-    return window.matchMedia("(max-width: 768px)").matches;
-  });
-
-  useEffect(() => {
-    const mql = window.matchMedia("(max-width: 768px)");
-    const handler = (e: MediaQueryListEvent) => setIsMobile(e.matches);
-    mql.addEventListener("change", handler);
-    return () => mql.removeEventListener("change", handler);
-  }, []);
+  // The server snapshot is false for hydration; React swaps to the live
+  // snapshot right after hydration, preserving the entire server DOM.
+  const isMobile = useSyncExternalStore(
+    subscribeToMobileQuery,
+    getMobileSnapshot,
+    getMobileServerSnapshot
+  );
 
   // Arc geometry: only depends on `isMobile`. Memoize so the angle increment
   // doesn't recompute when the menu opens/closes (the only thing that re-renders).

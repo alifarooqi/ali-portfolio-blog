@@ -13,6 +13,12 @@ export interface Project {
   description: React.ReactNode;
   duration: string;
   coverImage: string;
+  /**
+   * Optional intrinsic cover aspect ratio (width / height, e.g. 3 / 4 for a
+   * portrait 448×600 cover). Sizes the stage and mobile card frame so the art
+   * is shown uncropped. Defaults to 4 / 3 when omitted.
+   */
+  coverAspectRatio?: number;
   links: ProjectLink[];
 }
 
@@ -22,11 +28,12 @@ const ProjectsConfig: Project[] = [
     icon: getIcon("smartToy"),
     duration: "2026",
     coverImage: "/images/projects/claude_waiting_room.webp",
+    coverAspectRatio: 3 / 4,
     description: (
       <>
-        A <b>Claude Code</b> companion that pauses your side activity and snaps tmux focus back
-        the moment an agent needs you. Built as a <b>Go</b> IPC daemon + <b>TypeScript</b>{" "}
-        monorepo (SDK, plugin, activities) talking over a peer-credentialed Unix domain socket.
+        A <b>Claude Code</b> companion that pauses your side activity and snaps tmux focus back the
+        moment an agent needs you. Built as a <b>Go</b> IPC daemon + <b>TypeScript</b> monorepo
+        (SDK, plugin, activities) talking over a peer-credentialed Unix domain socket.
       </>
     ),
     links: [
@@ -42,11 +49,12 @@ const ProjectsConfig: Project[] = [
     icon: getIcon("smartToy"),
     duration: "2026",
     coverImage: "/images/projects/private_prompter.webp",
+    coverAspectRatio: 3 / 4,
     description: (
       <>
         A <b>macOS</b> menu-bar app that rewrites highlighted text into structured prompts via a
-        global hotkey. Built as a <b>Tauri v2</b> shell around an embedded <b>llama.cpp</b>{" "}
-        sidecar — fully on-device, no telemetry, no accounts.
+        global hotkey. Built as a <b>Tauri v2</b> shell around an embedded <b>llama.cpp</b> sidecar
+        — fully on-device, no telemetry, no accounts.
       </>
     ),
     links: [
@@ -62,6 +70,7 @@ const ProjectsConfig: Project[] = [
     icon: getIcon("smartToy"),
     duration: "2025",
     coverImage: "/images/projects/antigravity_telegram_bridge.webp",
+    coverAspectRatio: 3 / 4,
     description: (
       <>
         A Python application bridging Telegram with the <b>Google Antigravity SDK</b>, enabling
@@ -82,11 +91,12 @@ const ProjectsConfig: Project[] = [
     icon: getIcon("security"),
     duration: "2020 - 2025",
     coverImage: "/images/projects/iam_security.webp",
+    coverAspectRatio: 3 / 4,
     description: (
       <>
-        An IAM system for a cloud-based IoT solution using <b>Scala</b> and <b>React</b>. The
-        system features PKI-based authentication for hardware devices and JWT-based authentication
-        for users and services, ensuring secure access control. It also includes a built-in policy
+        An IAM system for a cloud-based IoT solution using <b>Scala</b> and <b>React</b>. The system
+        features PKI-based authentication for hardware devices and JWT-based authentication for
+        users and services, ensuring secure access control. It also includes a built-in policy
         management system for granular access permissions, enhancing security and simplifying
         management.
       </>
@@ -98,6 +108,7 @@ const ProjectsConfig: Project[] = [
     icon: getIcon("energy"),
     duration: "2023 - 2024",
     coverImage: "/images/projects/energy_efficiency.webp",
+    coverAspectRatio: 3 / 4,
     description: (
       <>
         A machine energy monitoring dashboard using <b>React</b> and <b>Chart.js</b> for the
@@ -113,6 +124,7 @@ const ProjectsConfig: Project[] = [
     icon: getIcon("app"),
     duration: "2020",
     coverImage: "/images/projects/eczetrack.webp",
+    coverAspectRatio: 3 / 4,
     description: (
       <>
         A <b>React Native</b> mobile app with <b>NodeJS</b> to track Eczema symptoms in patients,
@@ -137,6 +149,7 @@ const ProjectsConfig: Project[] = [
     icon: getIcon("smartToy"),
     duration: "2017",
     coverImage: "/images/projects/tic_tac_toe.webp",
+    coverAspectRatio: 3 / 4,
     description: "A Tic Tac Toe game with an unbeatible AI Agent.",
     links: [
       {
@@ -156,6 +169,7 @@ const ProjectsConfig: Project[] = [
     icon: getIcon("videoGame"),
     duration: "2017",
     coverImage: "/images/projects/simon_game.webp",
+    coverAspectRatio: 3 / 4,
     description:
       "Brought back the childhood memories with this Simon Game. A simple game where you have to repeat the sequence of colors shown by the game.",
     links: [
@@ -176,6 +190,7 @@ const ProjectsConfig: Project[] = [
     icon: getIcon("timer"),
     duration: "2017",
     coverImage: "/images/projects/pomodoro_timer.webp",
+    coverAspectRatio: 3 / 4,
     description:
       "A Pomodoro Timer to help you focus on your work. It has a simple UI and a timer which will help you focus on your work for 25 minutes and then take a break for 5 minutes.",
     links: [

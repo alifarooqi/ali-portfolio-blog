@@ -58,7 +58,10 @@
         display: flex;
         align-items: center;
 
-        svg {
+        // Only a headline's own leading icon takes the right margin — an icon
+        // nested inside a chip/wrapper (e.g. `.project-row__icon`) is centred
+        // by its own box and must not inherit extra spacing here.
+        > svg {
           margin-right: 0.5rem;
         }
       }

@@ -1,27 +1,17 @@
-"use client";
-
 import React, { ReactNode } from "react";
-import { motion } from "motion/react";
-import { useCursorMotionGate } from "./components/animaiton/useCursorMotionGate";
+import "./template.scss";
 
 // Next.js template.tsx remounts on every navigation (unlike layout.tsx which
-// persists), so the motion.div below starts at its initial state each time —
-// no key or AnimatePresence needed. No exit animations either: they require
-// keeping old server-rendered content mounted, which fights with App Router.
-// Entrance-only is the pragmatic choice; the 0.3s fade is too quick for the
-// absence of an exit to be noticeable.
+// persists), so a CSS entrance animation on the wrapper replays each time
+// without JavaScript, keys, or AnimatePresence.
+//
+// The wrapper is rendered identically on the server and during hydration.
+// The previous implementation conditionally returned <motion.div> only after
+// hydration (useCursorMotionGate returns false during SSR/hydration), which
+// replaced every section in <main> at hydration time — detaching DOM nodes
+// mid-interaction and causing a visible fade restart. The CSS gate below
+// matches that gate's fine-pointer + no-reduced-motion behaviour with no DOM
+// swap and no animation work for users who prefer reduced motion.
 export default function Template({ children }: { children: ReactNode }) {
-  const animate = useCursorMotionGate();
-
-  if (!animate) return <>{children}</>;
-
-  return (
-    <motion.div
-      initial={{ opacity: 0, y: 8 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.3, ease: "easeOut" }}
-    >
-      {children}
-    </motion.div>
-  );
+  return <div className="page-entrance">{children}</div>;
 }

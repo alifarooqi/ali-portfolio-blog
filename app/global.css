@@ -98,6 +98,10 @@
 
 html {
   min-width: 360px;
+  /* Same reasoning as body below: keep off-axis decorative transforms from
+     widening the layout viewport (mobile Chrome otherwise grows the layout
+     viewport to fit the overflow). `clip` preserves position: sticky. */
+  overflow-x: clip;
 }
 
 body {
@@ -109,6 +113,11 @@ body {
   font-size: 16px;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  /* Decorative entrance transforms (slideInLeft/Right presets, marquee
+     tracks) intentionally start off-axis. Clip horizontal overflow on the
+     page rather than creating a scroll container: clip (unlike hidden)
+     does not break position: sticky descendants such as the Projects stage. */
+  overflow-x: clip;
   /* Transition for dark mode */
   transition:
     background-color 0.2s,

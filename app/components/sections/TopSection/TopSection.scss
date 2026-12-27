@@ -1,4 +1,5 @@
 .top-section {
+  position: relative;
   display: flex;
   flex-direction: row;
   justify-content: center;
@@ -6,6 +7,17 @@
   min-height: 100vh;
   // Background is rendered globally by <ShaderBackground />.
   background: transparent;
+
+  // Decorative anchor for the Three.js flying object's hero parking spot.
+  // Desktop-only in practice (the object layer mounts at ≥1024px).
+  &__fly-anchor {
+    position: absolute;
+    top: clamp(5.5rem, 16vh, 9rem);
+    right: clamp(4rem, 9vw, 8rem);
+    width: 0;
+    height: 0;
+    pointer-events: none;
+  }
 
   .intro {
     text-align: left;

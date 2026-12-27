@@ -14,6 +14,10 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Third-party agent skills vendored into the project (Impeccable, Emil,
+    // Taste) ship their own browser/CLI scripts; they are not app code.
+    ".agents/skills/**",
+    ".opencode/**",
   ]),
 ]);
 
