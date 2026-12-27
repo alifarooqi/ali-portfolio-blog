@@ -41,9 +41,10 @@ import "./FlyingObjectLayer.scss";
  *
  * Positions come from two zero-size DOM anchors:
  *   [data-fly-anchor="hero"]     — hero parking spot
- *   [data-fly-anchor="projects"] — fixed bottom-left corner of the fixed layer;
- *                                   the core parks just inside this corner,
- *                                   scaled to clear the project cover stage
+ *   [data-fly-anchor="projects"] — fixed top-left corner of the fixed layer;
+ *                                   the core parks just inside this corner
+ *                                   (upper reading half), scaled to clear the
+ *                                   project cover stage
  */
 
 const SCENE_GATE_QUERY =
@@ -690,9 +691,10 @@ export default function FlyingObjectLayer() {
         const projectsRect = projectsSection.getBoundingClientRect();
         const stageLeft = stageElement?.getBoundingClientRect().left ?? 0;
 
-        // Park just inside the bottom-left corner. On narrower desktops the
-        // stage starts close to the viewport edge, so shrink the core only
-        // as much as needed for its halo/arcs + margins to sit left of it.
+        // Park just inside the top-left corner so the core sits in the upper
+        // reading half while the project rows scroll. On narrower desktops
+        // the stage starts close to the viewport edge, so shrink the core
+        // only as much as needed for its halo/arcs + margins to sit left of it.
         const baseRadius = 1.86 * basePx;
         const projectScale = stageElement
           ? clamp((stageLeft - OBJECT_EDGE_MARGIN * 2) / (2 * baseRadius), 0.55, 1)
@@ -709,7 +711,7 @@ export default function FlyingObjectLayer() {
           },
           stageDock: {
             x: dockRect.left + parkedRadius + OBJECT_EDGE_MARGIN,
-            y: dockRect.top - parkedRadius - OBJECT_EDGE_MARGIN,
+            y: dockRect.top + parkedRadius + OBJECT_EDGE_MARGIN,
           },
           projectScale,
           projectsTopDoc: projectsRect.top + scrollY,
