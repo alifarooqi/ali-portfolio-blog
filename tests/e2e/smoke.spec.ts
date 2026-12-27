@@ -44,27 +44,26 @@ test.describe("smoke", () => {
   test("blog index lists posts and links to a post page", async ({ page }) => {
     await page.goto("/blog");
 
-    const firstCard = page.locator("a.blog-card").first();
-    const cardCount = await firstCard.count();
+    const rows = page.locator(".blog-row");
+    const firstRow = rows.first();
+    const rowCount = await firstRow.count();
 
     // CI runs against a fresh build with an empty lib/medium-list.json
     // (`{ "posts": [] }`) — the index page should render without errors in
-    // that case. The post-navigation half only runs when a card is present
+    // that case. The post-navigation half only runs when a row is present
     // (i.e. posts were committed).
-    if (cardCount === 0) {
+    if (rowCount === 0) {
       await expect(page.locator("h1")).toContainText(/blog/i);
       return;
     }
 
-    await expect(firstCard).toBeVisible();
+    await expect(firstRow).toBeVisible();
 
-    // Each card carries a stable accent slot (0..11) for the shared blog
-    // nebula; hovering/focusing previews it and the detail page reuses it.
-    const cardSlots = await page
-      .locator("a.blog-card")
-      .evaluateAll((cards) =>
-        cards.map((card) => Number((card as HTMLElement).dataset.accentSlot))
-      );
+    // Each row carries a stable accent slot (0..11) for the shared blog
+    // nebula; scrolling activates rows and the detail page reuses the slot.
+    const cardSlots = await rows.evaluateAll((items) =>
+      items.map((item) => Number((item as HTMLElement).dataset.accentSlot))
+    );
     expect(cardSlots.length).toBeGreaterThan(0);
     for (const slot of cardSlots) {
       expect(Number.isInteger(slot)).toBe(true);
@@ -76,17 +75,17 @@ test.describe("smoke", () => {
     // Newest-first is a read-time guarantee (lib/medium.ts sorts on `date`),
     // not a property of the array order in medium-list.json — the refresh
     // script appends new slugs, which used to render every new post at the
-    // bottom of the page (issue #126). Assert the first card is the newest
+    // bottom of the page (issue #126). Assert the first row is the newest
     // entry, computed independently of the snapshot's stored order.
     const newest = [...mediumList.posts].sort(
       (a, b) => Date.parse(b.date ?? "") - Date.parse(a.date ?? "")
     )[0];
-    await expect(firstCard.locator("h2")).toHaveText(newest.title);
+    await expect(firstRow.locator(".blog-row__title")).toContainText(newest.title ?? "");
 
-    const href = await firstCard.getAttribute("href");
+    const href = await firstRow.locator(".blog-row__article").getAttribute("href");
     expect(href).toMatch(/^\/blog\//);
 
-    await firstCard.click();
+    await firstRow.locator(".blog-row__article").click();
     await expect(page).toHaveURL(/\/blog\//);
     await expect(page.locator("h1.title")).toBeVisible();
     await expect(page.locator("article.medium-content")).toBeVisible();
@@ -94,6 +93,56 @@ test.describe("smoke", () => {
       "data-accent-slot",
       firstCardSlot
     );
+  });
+
+  test("blog scrollytelling stage tracks rows and the chapter rail scrolls", async ({ page }) => {
+    const errors = await assertNoUnexpectedConsoleErrors(page);
+    await page.goto("/blog");
+
+    const rows = page.locator(".blog-row");
+    const count = await rows.count();
+    if (count < 2) return;
+
+    await expect(page.locator(".blog-stage")).toBeVisible();
+    await expect(page.locator(".blog-stage__dot")).toHaveCount(count);
+
+    const scrollToRow = async (index: number) => {
+      await page.evaluate((idx) => {
+        const row = document.querySelectorAll(".blog-row")[idx] as HTMLElement | undefined;
+        if (!row) return;
+        const rect = row.getBoundingClientRect();
+        window.scrollTo(0, rect.top + window.scrollY - (window.innerHeight - rect.height) / 2);
+      }, index);
+      await page.waitForTimeout(450);
+    };
+
+    await scrollToRow(1);
+    await expect(page.locator(".blog-story")).toHaveAttribute("data-active-index", "1");
+    await expect(rows.nth(1)).toHaveClass(/is-active/);
+    await expect(page.locator(".blog-stage__dot").nth(1)).toHaveAttribute("aria-current", "true");
+    await expect(page.locator(".blog-stage__image")).toHaveCount(1);
+    await expect(page.locator(".blog-stage")).toHaveCSS("position", "sticky");
+
+    const lastIndex = count - 1;
+    await page.locator(".blog-stage__dot").nth(lastIndex).click();
+    await expect(page.locator(".blog-story")).toHaveAttribute(
+      "data-active-index",
+      String(lastIndex)
+    );
+    await expect(rows.nth(lastIndex)).toHaveClass(/is-active/);
+    await expect
+      .poll(
+        async () =>
+          page.evaluate((index) => {
+            const row = document.querySelectorAll(".blog-row")[index] as HTMLElement;
+            const rect = row.getBoundingClientRect();
+            return Math.abs(rect.top + rect.height / 2 - window.innerHeight / 2);
+          }, lastIndex),
+        { timeout: 4000 }
+      )
+      .toBeLessThan(140);
+
+    expect(errors, "unexpected console errors on /blog").toEqual([]);
   });
 
   test("theme toggle flips the `dark` class on <html>", async ({ page }) => {
@@ -165,6 +214,41 @@ test.describe("smoke", () => {
   test("unknown route shows the 404 page", async ({ page }) => {
     await page.goto("/no-such-page", { waitUntil: "domcontentloaded" });
     await expect(page.locator("h1")).toHaveText("404 - Page Not Found");
+  });
+});
+
+test.describe("blog stacked grid (<1024px)", () => {
+  test.use({ viewport: { width: 900, height: 900 } });
+
+  test("caps width, uses two old-style columns and whole-card links", async ({ page }) => {
+    await page.goto("/blog");
+
+    const rows = page.locator(".blog-row");
+    if ((await rows.count()) === 0) return;
+
+    await expect(page.locator(".blog-stage")).toBeHidden();
+
+    const columnCount = await page
+      .locator(".blog-list")
+      .evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(" ").length);
+    expect(columnCount).toBe(2);
+
+    const sectionWidth = await page
+      .locator(".blog-section")
+      .evaluate((el) => el.getBoundingClientRect().width);
+    expect(sectionWidth).toBeLessThanOrEqual(897); // 56rem max-width below 1024px
+
+    const firstCard = page.locator(".blog-row__article").first();
+    await expect(firstCard).toHaveAttribute("href", /^\/blog\//);
+    // Whole card is a single link — no nested controls or Read Article CTA.
+    await expect(firstCard.locator("a, button")).toHaveCount(0);
+    await expect(page.locator(".blog-row__link")).toHaveCount(0);
+
+    // Old card hover lift/scale is restored on <1024px hover-capable pointers.
+    await firstCard.hover();
+    await expect
+      .poll(() => firstCard.evaluate((el) => getComputedStyle(el).transform))
+      .not.toBe("none");
   });
 });
 
