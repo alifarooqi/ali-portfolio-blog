@@ -58,6 +58,21 @@ test.describe("smoke", () => {
 
     await expect(firstCard).toBeVisible();
 
+    // Each card carries a stable accent slot (0..11) for the shared blog
+    // nebula; hovering/focusing previews it and the detail page reuses it.
+    const cardSlots = await page
+      .locator("a.blog-card")
+      .evaluateAll((cards) =>
+        cards.map((card) => Number((card as HTMLElement).dataset.accentSlot))
+      );
+    expect(cardSlots.length).toBeGreaterThan(0);
+    for (const slot of cardSlots) {
+      expect(Number.isInteger(slot)).toBe(true);
+      expect(slot).toBeGreaterThanOrEqual(0);
+      expect(slot).toBeLessThan(12);
+    }
+    const firstCardSlot = String(cardSlots[0]);
+
     // Newest-first is a read-time guarantee (lib/medium.ts sorts on `date`),
     // not a property of the array order in medium-list.json — the refresh
     // script appends new slugs, which used to render every new post at the
@@ -75,6 +90,10 @@ test.describe("smoke", () => {
     await expect(page).toHaveURL(/\/blog\//);
     await expect(page.locator("h1.title")).toBeVisible();
     await expect(page.locator("article.medium-content")).toBeVisible();
+    await expect(page.locator(".blog-post-section")).toHaveAttribute(
+      "data-accent-slot",
+      firstCardSlot
+    );
   });
 
   test("theme toggle flips the `dark` class on <html>", async ({ page }) => {
@@ -86,15 +105,13 @@ test.describe("smoke", () => {
     await expect(themeButton).toBeVisible();
 
     const darkBefore = await page.evaluate(() =>
-      document.documentElement.classList.contains("dark"),
+      document.documentElement.classList.contains("dark")
     );
 
     await themeButton.click();
 
     await expect
-      .poll(async () =>
-        page.evaluate(() => document.documentElement.classList.contains("dark")),
-      )
+      .poll(async () => page.evaluate(() => document.documentElement.classList.contains("dark")))
       .toBe(!darkBefore);
   });
 
