@@ -1,59 +1,639 @@
-.blog-card {
-  // Frosted-glass surface over the animated shader background so card text
-  // stays readable. Surface tokens adapt to light/dark themes without
-  // per-theme rgba. backdrop-filter stabilizes the moving gradient.
-  background: var(--surface-card);
-  backdrop-filter: blur(14px) saturate(120%);
-  -webkit-backdrop-filter: blur(14px) saturate(120%);
-  border: 1px solid var(--hairline);
-  box-shadow: var(--shadow-card);
-  // Animate only what changes on hover, but note that the lift and scale come
-  // from Tailwind's `hover:-translate-y-1` / `hover:scale-[1.02]` on the same
-  // element — those set the standalone `translate` and `scale` properties, not
-  // `transform`. This rule is unlayered, so it wins over Tailwind's
-  // `transition-all`; if `translate`/`scale` are omitted here the lift snaps.
-  transition:
-    border-color 0.3s ease,
-    box-shadow 0.3s ease,
-    translate 0.3s ease,
-    scale 0.3s ease;
-
-  &:hover {
-    border-color: color-mix(in srgb, var(--brand-color) 50%, transparent);
-    box-shadow: var(--shadow-lift);
-  }
-}
-
-// Cover-art matte. Blog covers are third-party Medium artwork across many
-// aspect ratios, so the image is `contain`ed and this matte fills what is
-// left. The tone is a constant dark neutral rather than a theme token: the
-// artwork is the only content that should carry colour, and holding the matte
-// steady in both themes keeps a card looking identical from one theme to the
-// other (Atlassian's data-viz guidance — chrome stays neutral, content
-// carries hue). The brand wash and the lit top edge stop it reading as a flat
-// black box; both are additive over the matte, so contrast for the image is
-// unaffected.
-.blog-card__media {
+// Blog index: scrollytelling sticky cover stage + normal-scroll post rows on
+// desktop (motion OK); centred max-width old-style grid (1 col, 2 cols from
+// 768px) everywhere else.
+//
+// Mirrors the Projects section's progressive enhancement: base rules are the
+// complete mobile / tablet / reduced-motion / no-JS document; the two-column
+// sticky layout is layered on only at >=1024px AND
+// prefers-reduced-motion: no-preference.
+.blog-section {
   --media-matte: #0d1117;
 
   position: relative;
   width: 100%;
-  overflow: hidden;
-  background-color: var(--media-matte);
-  background-image:
-    // Top vignette: lifts the top edge off pure black, matching the lit-edge
-    // trick used by .glass-card::before.
-    radial-gradient(120% 90% at 50% 0%, rgba(255, 255, 255, 0.08), transparent 70%),
-    // Faint brand glow from the bottom, theme-aware via --brand-color without
-    // introducing a second palette entry.
-    radial-gradient(
+  max-width: 56rem; // old max-w-4xl grid width below 1024px
+  margin-inline: auto;
+  padding: 4rem 1rem;
+
+  // ---------------------------------------------------------------- list ---
+  .blog-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1.25rem;
+    min-width: 0;
+  }
+
+  .blog-row {
+    min-width: 0;
+    scroll-margin-top: 6rem;
+  }
+
+  // The whole card is the link. No nested interactive elements or CTA.
+  .blog-row__article {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    min-width: 0;
+    padding: 1rem 1rem 1.25rem;
+    border: 1px solid var(--hairline);
+    border-radius: 18px;
+    background: var(--surface-card);
+    backdrop-filter: blur(14px) saturate(120%);
+    -webkit-backdrop-filter: blur(14px) saturate(120%);
+    box-shadow: var(--shadow-card);
+    text-align: left;
+    color: inherit;
+    text-decoration: none;
+    cursor: pointer;
+    transform: translateY(0) scale(1);
+    transition:
+      transform 0.3s cubic-bezier(0.23, 1, 0.32, 1),
+      border-color 0.25s ease,
+      box-shadow 0.25s ease,
+      background-color 0.3s ease;
+
+    &:hover,
+    &:focus-visible {
+      color: inherit;
+      text-decoration: none;
+      border-color: color-mix(in srgb, var(--brand-color) 50%, transparent);
+      box-shadow: var(--shadow-lift);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--brand-color);
+      outline-offset: 3px;
+    }
+  }
+
+  // Old-card hover lift + subtle scale on the grid tiers (<1024px); gated to
+  // real hover pointers and no reduced-motion preference. The scrolly tier
+  // below resets it for desktop rows.
+  @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+    .blog-row__article:hover {
+      transform: translateY(-4px) scale(1.02);
+    }
+  }
+
+  // Cover art: third-party Medium artwork across many aspect ratios is
+  // contained in a constant dark matte so the art is never cropped.
+  .blog-row__media {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 16 / 10;
+    margin-inline: auto;
+    border-radius: 12px;
+    overflow: hidden;
+    background-color: var(--media-matte);
+    background-image:
+      radial-gradient(120% 90% at 50% 0%, rgba(255, 255, 255, 0.08), transparent 70%),
+      radial-gradient(
         100% 100% at 50% 100%,
         color-mix(in srgb, var(--brand-color) 22%, transparent),
         transparent 65%
       );
-  border-bottom: 1px solid var(--hairline);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    border: 1px solid var(--hairline);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  }
+
+  .blog-row__image {
+    object-fit: contain;
+    object-position: center;
+  }
+
+  .blog-row__placeholder,
+  .blog-stage__placeholder {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    color: rgba(248, 250, 252, 0.5);
+    font-size: 2.2rem;
+    pointer-events: none;
+  }
+
+  // The small desktop-only row thumbnail is hidden until the scrolly tier.
+  .blog-row__thumb-slot {
+    display: none;
+  }
+
+  .blog-row__body {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    min-width: 0;
+  }
+
+  .blog-row__header {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.65rem;
+    min-width: 0;
+  }
+
+  .blog-row__number {
+    flex: 0 0 1.5rem;
+    padding-top: 0.35rem;
+    font-size: 0.72rem;
+    font-weight: 700;
+    line-height: 1;
+    letter-spacing: 0.12em;
+    font-variant-numeric: tabular-nums;
+    color: var(--brand-color-ink);
+  }
+
+  .blog-row__heading {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: 0.35rem;
+    min-width: 0;
+  }
+
+  .blog-row__title {
+    margin: 0;
+    font-family: var(--font-bricolage), var(--font-varela-round), sans-serif;
+    font-size: 1.22rem;
+    font-weight: 600;
+    line-height: 1.22;
+    letter-spacing: -0.015em;
+    color: var(--text-primary);
+    text-wrap: balance;
+  }
+
+  .blog-row__meta {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    margin: 0;
+    font-size: 0.78rem;
+    letter-spacing: 0.02em;
+    color: var(--text-secondary);
+
+    time {
+      font-style: italic;
+    }
+
+    svg {
+      font-size: 0.95rem;
+      color: var(--brand-color-ink);
+    }
+  }
+
+  .blog-row__description {
+    margin: 0;
+    max-width: 52ch;
+    font-size: 0.95rem;
+    line-height: 1.7;
+    color: var(--text-primary);
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  // --------------------------------------------------------------- stage ---
+  // Desktop scrollytelling only; present in markup (hidden) everywhere else.
+  .blog-stage {
+    display: none;
+    min-width: 0;
+  }
 }
 
-// Per-section webp background removed — background is rendered globally by
-// <ShaderBackground />.
+// Old view grid widths: 1 col below 768px, 2 cols from 768–1023px (and for
+// reduced-motion desktop fallback). The scrolly tier below overrides this.
+@media screen and (min-width: 768px) {
+  .blog-section {
+    .blog-list {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      align-items: stretch;
+      gap: 2rem 2.5rem;
+    }
+
+    .blog-row__media {
+      aspect-ratio: 2 / 1;
+      border-radius: 14px;
+    }
+
+    .blog-row__title {
+      font-size: 1.5rem;
+    }
+
+    .blog-row__description {
+      font-size: 1rem;
+    }
+  }
+}
+
+// Desktop scrollytelling tier — only with motion allowed (mirrors Projects).
+@media screen and (min-width: 1024px) and (prefers-reduced-motion: no-preference) {
+  .blog-section {
+    max-width: 68.75rem; // room for the sticky stage + rows with thumbnails
+    // Mid-desktop: keep the stage clear of the fixed radial Menu button.
+    padding-inline: 5rem;
+
+    .blog-story {
+      display: grid;
+      grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+      column-gap: clamp(2rem, 3.5vw, 3.25rem);
+      align-items: start;
+      padding: clamp(1rem, 1.8vw, 1.5rem);
+      border: 1px solid var(--hairline);
+      border-radius: 22px;
+      background: var(--surface-section);
+      backdrop-filter: blur(16px) saturate(115%);
+      -webkit-backdrop-filter: blur(16px) saturate(115%);
+      box-shadow: var(--shadow-card);
+    }
+
+    // Sticky stage positioned so the cover frame (width / 2 tall, 2:1) is
+    // centred on the viewport's reading line; the chapter rail sits below it.
+    .blog-stage {
+      display: block;
+      position: sticky;
+      top: calc(50svh - 6.75rem);
+      align-self: start;
+    }
+
+    .blog-stage__inner {
+      position: relative;
+      isolation: isolate;
+
+      // Soft nebula halo behind the sticky cover, tinted by the active post.
+      &::before {
+        content: "";
+        position: absolute;
+        z-index: -1;
+        inset: -1.5rem -1.25rem auto -1.25rem;
+        height: 86%;
+        border-radius: 999px;
+        background: radial-gradient(
+          closest-side,
+          color-mix(in srgb, var(--post-accent, var(--brand-color)) 42%, transparent),
+          transparent 72%
+        );
+        filter: blur(28px);
+        opacity: 0.85;
+        pointer-events: none;
+      }
+    }
+
+    .blog-stage__frame {
+      // No clipping: the shared cover morphs between this slot and the row
+      // thumbnails across the panel. The visual keeps its own rounded clip.
+      overflow: visible;
+      padding: 0;
+      border-radius: 18px;
+      box-shadow:
+        var(--shadow-card),
+        0 0 64px -30px color-mix(in srgb, var(--post-accent, var(--brand-color)) 55%, transparent);
+    }
+
+    .blog-stage__media {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 2 / 1;
+      border-radius: inherit;
+      background-color: var(--media-matte);
+    }
+
+    // Shared flight target: the active cover animates from the row thumbnail
+    // into this slot via a measured FLIP (transform/opacity only).
+    .blog-stage__visual {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      border-radius: 17px;
+      transform-origin: center;
+      will-change: transform, opacity;
+      background-color: var(--media-matte);
+      background-image:
+        radial-gradient(120% 90% at 50% 0%, rgba(255, 255, 255, 0.08), transparent 70%),
+        radial-gradient(
+          100% 100% at 50% 100%,
+          color-mix(in srgb, var(--post-accent, var(--brand-color)) 28%, transparent),
+          transparent 68%
+        );
+    }
+
+    .blog-stage__image {
+      object-fit: contain;
+      object-position: center;
+    }
+
+    .blog-stage__controls {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      margin-top: 0.85rem;
+      padding: 0 0.25rem;
+    }
+
+    .blog-stage__hint {
+      flex: 0 0 auto;
+      font-size: 0.7rem;
+      font-weight: 600;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      white-space: nowrap;
+      color: var(--text-secondary);
+    }
+
+    .blog-stage__rail {
+      flex: 1 1 auto;
+      min-width: 0;
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 0.2rem;
+    }
+
+    .blog-stage__dot {
+      appearance: none;
+      flex: 1 1 0;
+      width: auto;
+      min-width: 0.9rem;
+      max-width: 2.5rem;
+      height: 2.75rem; // 44px touch target
+      padding: 0;
+      border: 0;
+      background: transparent;
+      display: inline-flex;
+      align-items: center;
+      cursor: pointer;
+
+      &:focus-visible {
+        outline: 2px solid var(--brand-color);
+        outline-offset: 2px;
+        border-radius: 8px;
+      }
+    }
+
+    .blog-stage__dot-bar {
+      display: block;
+      width: 100%;
+      height: 4px;
+      border-radius: 999px;
+      background: color-mix(in srgb, var(--text-secondary) 75%, transparent);
+      transition:
+        background-color 0.3s ease,
+        transform 0.3s cubic-bezier(0.22, 0.61, 0.36, 1);
+      transform-origin: left center;
+    }
+
+    .blog-stage__dot:hover .blog-stage__dot-bar {
+      background: var(--text-secondary);
+    }
+
+    .blog-stage__dot.is-active .blog-stage__dot-bar {
+      background: var(--post-accent, var(--brand-color));
+      transform: scaleY(1.5);
+    }
+
+    // ---- scrolling steps ----
+    .blog-list {
+      display: flex;
+      flex-direction: column;
+      gap: 0;
+    }
+
+    .blog-row {
+      display: flex;
+      align-items: center;
+      min-height: clamp(300px, 50vh, 440px);
+      min-height: clamp(300px, 50svh, 440px);
+
+      + .blog-row {
+        border-top: 1px solid var(--hairline);
+      }
+    }
+
+    // Whole row is a single link; active state gets an accent-tinted card,
+    // border, soft glow and left rail while text stays on normal contrast
+    // tokens. No nested buttons/links.
+    .blog-row__article {
+      width: 100%;
+      display: grid;
+      grid-template-columns: 80px minmax(0, 1fr);
+      column-gap: 1rem;
+      align-items: center;
+      padding: clamp(1.25rem, 3vh, 2rem) 1rem clamp(1.25rem, 3vh, 2rem) 1.35rem;
+      border: 1px solid transparent;
+      border-radius: 16px;
+      background: transparent;
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
+      box-shadow: none;
+      transition:
+        background-color 0.35s ease,
+        border-color 0.35s ease,
+        box-shadow 0.35s ease;
+
+      &:hover,
+      &:focus-visible {
+        border-color: color-mix(
+          in srgb,
+          var(--post-accent, var(--brand-color)) 28%,
+          var(--hairline)
+        );
+        background: color-mix(in srgb, var(--surface-card) 55%, transparent);
+        box-shadow: none;
+      }
+
+      @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+        &:hover {
+          transform: none;
+        }
+      }
+
+      // Active-row indicator rail, tinted by the post's own accent.
+      &::before {
+        content: "";
+        position: absolute;
+        left: 0;
+        top: 50%;
+        width: 2px;
+        height: min(54%, 170px);
+        border-radius: 2px;
+        background: linear-gradient(
+          to bottom,
+          color-mix(in srgb, var(--post-accent, var(--brand-color)) 15%, transparent),
+          var(--post-accent, var(--brand-color)) 45%,
+          color-mix(in srgb, var(--post-accent, var(--brand-color)) 15%, transparent)
+        );
+        opacity: 0;
+        transform: translateY(-50%) scaleY(0.55);
+        transition:
+          opacity 0.35s ease,
+          transform 0.5s cubic-bezier(0.22, 0.61, 0.36, 1);
+        pointer-events: none;
+      }
+    }
+
+    .blog-row__media {
+      display: none;
+    }
+
+    .blog-row__thumb-slot {
+      display: block;
+      position: relative;
+      width: 96px;
+      aspect-ratio: 2 / 1;
+      border-radius: 12px;
+      // Keep the text column aligned even when the active row's thumb flies
+      // out to the stage. No overflow clipping so the morph is visible in
+      // flight; .blog-row__thumb owns the rounded clip.
+    }
+
+    .blog-row__thumb {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      border-radius: 12px;
+      background-color: var(--media-matte);
+      background-image:
+        radial-gradient(120% 90% at 50% 0%, rgba(255, 255, 255, 0.08), transparent 70%),
+        radial-gradient(
+          100% 100% at 50% 100%,
+          color-mix(in srgb, var(--post-accent, var(--brand-color)) 22%, transparent),
+          transparent 68%
+        );
+      border: 1px solid var(--hairline);
+      opacity: 0.55;
+      filter: saturate(0.78);
+      transition:
+        opacity 0.36s ease,
+        filter 0.36s ease;
+    }
+
+    .blog-row__thumb-image {
+      object-fit: contain;
+      object-position: center;
+    }
+
+    .blog-row__body {
+      gap: 0.85rem;
+    }
+
+    .blog-row__header {
+      gap: 0.85rem;
+    }
+
+    .blog-row__number {
+      flex: 0 0 2rem;
+      color: var(--text-secondary);
+    }
+
+    .blog-row__title {
+      font-size: clamp(1.3rem, 1.12rem + 0.4vw, 1.55rem);
+      line-height: 1.25;
+      transition: color 0.25s ease;
+    }
+
+    .blog-row__description {
+      max-width: 44ch;
+      margin-left: 2.85rem; // aligns with the title after number + gap
+      font-size: 0.96rem;
+      line-height: 1.68;
+    }
+
+    @media (hover: hover) and (pointer: fine) {
+      .blog-row:not(.is-active) .blog-row__article:hover .blog-row__thumb {
+        opacity: 0.85;
+        filter: saturate(1);
+      }
+
+      .blog-row__article:hover .blog-row__title {
+        color: var(--brand-color);
+      }
+    }
+
+    // Active row: accent-tinted surface + border + soft shadow + rail. Text
+    // keeps standard AA-safe tokens (no opacity dimming of inactive rows).
+    .blog-row.is-active {
+      .blog-row__article {
+        background: color-mix(
+          in srgb,
+          var(--post-accent, var(--brand-color)) 11%,
+          var(--surface-card)
+        );
+        border-color: color-mix(
+          in srgb,
+          var(--post-accent, var(--brand-color)) 38%,
+          var(--hairline)
+        );
+        box-shadow:
+          0 16px 40px -28px
+            color-mix(in srgb, var(--post-accent, var(--brand-color)) 70%, transparent),
+          var(--shadow-card);
+      }
+
+      .blog-row__article::before {
+        opacity: 1;
+        transform: translateY(-50%) scaleY(1);
+      }
+
+      .blog-row__number {
+        color: var(--brand-color-ink);
+      }
+
+      // The active row's thumbnail has lifted off into the main stage slot;
+      // when it later becomes inactive again the thumbnail fades back in.
+      .blog-row__thumb {
+        opacity: 0;
+        filter: none;
+      }
+    }
+  }
+}
+
+// Wide desktop: the centered 1100px wrapper opens its own gutter beside the
+// Menu, so the extra inline padding is no longer needed.
+@media screen and (min-width: 1280px) and (prefers-reduced-motion: no-preference) {
+  .blog-section {
+    padding-inline: 1rem;
+  }
+}
+
+// Print: static cards, no stage.
+@media print {
+  .blog-section {
+    max-width: none !important;
+    padding: 0 !important;
+
+    .blog-story {
+      display: block !important;
+      background: none !important;
+      border: 0 !important;
+      box-shadow: none !important;
+      backdrop-filter: none !important;
+      padding: 0 !important;
+    }
+
+    .blog-stage {
+      display: none !important;
+    }
+
+    .blog-row__media {
+      display: block !important;
+    }
+
+    .blog-row__thumb-slot {
+      display: none !important;
+    }
+
+    .blog-row__article {
+      break-inside: avoid;
+      background: none !important;
+      border: 0 !important;
+      box-shadow: none !important;
+      backdrop-filter: none !important;
+    }
+  }
+}

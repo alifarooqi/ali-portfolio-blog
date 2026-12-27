@@ -60,11 +60,11 @@
       animation-range: 0 60vh;
     }
 
-    // --- Blog index: cards rise in, staggered across the grid -------------
+    // --- Blog index: stacked cards rise in; desktop scrolly rows stay put ---
     // The end of the range sits early in the card's travel so anything
     // meaningfully on screen at load is already opaque — the reveal is for
     // cards you scroll down to, not a permanently ghosted second row.
-    .blog-section .blog-card {
+    .blog-section .blog-row {
       animation: scroll-rise linear both;
       animation-timeline: view();
       animation-range: entry 0% cover 24%;
@@ -80,8 +80,16 @@
       $start: ($i * 2) * 1%;
       $end: (24 + $i * 2) * 1%;
 
-      .blog-section .blog-card:nth-child(#{$i}) {
+      .blog-section .blog-row:nth-child(#{$i}) {
         animation-range: entry $start cover $end;
+      }
+    }
+
+    // The desktop scrollytelling tier hides the card grid behind a sticky
+    // stage + editorial rows; rows must stay fully opaque there.
+    @media screen and (min-width: 1024px) and (prefers-reduced-motion: no-preference) {
+      .blog-section .blog-row {
+        animation: none;
       }
     }
 
@@ -107,7 +115,7 @@
   .top-section .signature,
   .top-section .intro,
   .top-section .social,
-  .blog-card,
+  .blog-row,
   .blog-post-section .title,
   .blog-post-section .about-writer {
     animation: none !important;
