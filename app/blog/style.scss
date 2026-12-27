@@ -49,7 +49,9 @@
     color: inherit;
     text-decoration: none;
     cursor: pointer;
+    transform: translateY(0) scale(1);
     transition:
+      transform 0.3s cubic-bezier(0.23, 1, 0.32, 1),
       border-color 0.25s ease,
       box-shadow 0.25s ease,
       background-color 0.3s ease;
@@ -65,6 +67,15 @@
     &:focus-visible {
       outline: 2px solid var(--brand-color);
       outline-offset: 3px;
+    }
+  }
+
+  // Old-card hover lift + subtle scale on the grid tiers (<1024px); gated to
+  // real hover pointers and no reduced-motion preference. The scrolly tier
+  // below resets it for desktop rows.
+  @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+    .blog-row__article:hover {
+      transform: translateY(-4px) scale(1.02);
     }
   }
 
@@ -433,6 +444,12 @@
         );
         background: color-mix(in srgb, var(--surface-card) 55%, transparent);
         box-shadow: none;
+      }
+
+      @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+        &:hover {
+          transform: none;
+        }
       }
 
       // Active-row indicator rail, tinted by the post's own accent.
