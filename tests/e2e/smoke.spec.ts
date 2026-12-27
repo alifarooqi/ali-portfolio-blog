@@ -243,6 +243,12 @@ test.describe("blog stacked grid (<1024px)", () => {
     // Whole card is a single link — no nested controls or Read Article CTA.
     await expect(firstCard.locator("a, button")).toHaveCount(0);
     await expect(page.locator(".blog-row__link")).toHaveCount(0);
+
+    // Old card hover lift/scale is restored on <1024px hover-capable pointers.
+    await firstCard.hover();
+    await expect
+      .poll(() => firstCard.evaluate((el) => getComputedStyle(el).transform))
+      .not.toBe("none");
   });
 });
 
