@@ -153,9 +153,10 @@ test.describe("projects scrollytelling", () => {
     // Controls stay above the fold on the default 1280×720 viewport.
     expect(geometry.controls!.bottom).toBeLessThanOrEqual(geometry.viewport.height + 1);
 
-    // Projects corner dock is bottom-left; the stage starts clear of it.
+    // Projects corner dock is top-left (upper reading half); the stage starts
+    // clear of it.
     expect(geometry.dock!.left).toBeLessThanOrEqual(1);
-    expect(geometry.dock!.top).toBeGreaterThanOrEqual(geometry.viewport.height - 1);
+    expect(geometry.dock!.top).toBeLessThanOrEqual(1);
     expect(geometry.stage!.left).toBeGreaterThan(geometry.dock!.left + 20);
 
     expect(errors).toEqual([]);

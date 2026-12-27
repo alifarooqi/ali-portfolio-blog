@@ -20,13 +20,14 @@
     pointer-events: none;
   }
 
-  // Projects corner anchor: the bottom-left corner of the viewport, inside
+  // Projects corner anchor: the top-left corner of the viewport, inside
   // the fixed layer so page transforms/section entrance animations never move
-  // it. The tick loop parks the scaled neural core just inside this corner.
+  // it. The tick loop parks the scaled neural core just inside this corner,
+  // in the upper reading half beside the stage.
   &__projects-dock {
     position: absolute;
     left: 0;
-    bottom: 0;
+    top: 0;
     width: 0;
     height: 0;
     pointer-events: none;
