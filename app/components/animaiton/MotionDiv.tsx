@@ -19,7 +19,12 @@ export default function MotionDiv({
   className = "",
 }: MotionDivProps) {
   const ref = useRef(null);
-  const isInView = useInView(ref, { amount: 0.2, once: true });
+  // Trigger when any of the wrapper enters the top 85% of the viewport —
+  // never by a fraction of its own height. A tall wrapper (e.g. the Projects
+  // section-content with many projects) can be taller than the viewport, so
+  // `amount: 0.2` would require more visible pixels than fit on screen and
+  // the content would stay at opacity 0 forever.
+  const isInView = useInView(ref, { margin: "0px 0px -15% 0px", once: true });
 
   return (
     <motion.div

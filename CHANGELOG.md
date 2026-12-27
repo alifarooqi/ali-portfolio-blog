@@ -38,7 +38,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Tall sections now reveal correctly: entrance triggers use a viewport-relative `useInView` margin instead of `amount: 0.2`, which depended on 20% of the element's own height being visible and could never fire for a section taller than five viewports (e.g. a Projects list with nine projects stayed at `opacity: 0` even though its HTML was present).
 - Project-row icon chips are optically centred again: the section `h3`/`h4` icon margin now applies only to a headline's direct leading `svg`, so the icon nested inside `.project-row__icon` no longer carries an unwanted right margin.
+- Projects chapter rail scales to long project lists: chapter buttons share the available rail width and the "Scroll to explore" hint stays on one line instead of wrapping vertically (e.g. 9 projects on the downstream portfolio).
 - Page-level entrance animation (`app/template.tsx`) is now a server-rendered `.page-entrance` wrapper with a CSS keyframe animation gated to `(pointer: fine) and (prefers-reduced-motion: no-preference)`, instead of a client-only conditional `motion.div`. The old wrapper only appeared after hydration, replacing every section in `<main>` on load (detaching DOM nodes mid-interaction and restarting the fade). The permanent wrapper matches SSR/client markup, removes the flash, and keeps the same touch/reduced-motion static path.
 - Mobile Menu breakpoint is now read through `useSyncExternalStore` with a `false` server snapshot (like the theme/mute hooks), removing the hydration mismatch at ≤768px where the client's first render used the real viewport width while the server assumed desktop.
 - Horizontal page overflow on mobile/tablet: off-axis entrance transforms (slide-in presets, marquee tracks) widened the layout viewport. `html`/`body` now use `overflow-x: clip`, which does not break the Projects sticky stage.

@@ -51,9 +51,10 @@ test.describe("projects scrollytelling", () => {
     );
     await expect(page.locator(".project-row").nth(1).locator(".project-row__link")).toHaveCount(2);
 
-    // Row 1 and row 2 both sit under the pinned stage.
+    // Row 1 and the last row both sit under the pinned stage.
     await scrollToRowCenter(page, 1);
     await expect(page.locator(".project-story")).toHaveAttribute("data-active-index", "1");
+    await expect(page.locator("#projects .section-content")).toHaveCSS("opacity", "1");
     await expect(page.locator(".project-row").nth(1)).toHaveClass(/is-active/);
     await expect(page.locator(".project-stage__dot").nth(1)).toHaveAttribute(
       "aria-current",

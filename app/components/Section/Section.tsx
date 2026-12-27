@@ -35,7 +35,12 @@ const Section = forwardRef<HTMLDivElement, SectionProps>(
       }
     }, [ref]);
 
-    const isInView = useInView(internalRef, { amount: 0.2, once: true });
+    // Entrance trigger: viewport-relative rather than `amount: 0.2`. For a
+    // section taller than 5× the viewport (e.g. nine Projects rows), 20% of
+    // its own height can never be visible, so the stagger/entrance would
+    // never fire. Intersecting the top 85% of the viewport works at any
+    // section height.
+    const isInView = useInView(internalRef, { margin: "0px 0px -15% 0px", once: true });
     // Scroll-spy trigger: section is "active" while its bounding box
     // intersects the viewport's vertical center line. Rootmargin of -50% top
     // and -50% bottom shrinks the IntersectionObserver root to a single line
