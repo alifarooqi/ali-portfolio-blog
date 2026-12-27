@@ -82,10 +82,10 @@ test.describe("smoke", () => {
     )[0];
     await expect(firstRow.locator(".blog-row__title")).toContainText(newest.title ?? "");
 
-    const href = await firstRow.locator(".blog-row__title-link").getAttribute("href");
+    const href = await firstRow.locator(".blog-row__article").getAttribute("href");
     expect(href).toMatch(/^\/blog\//);
 
-    await firstRow.locator(".blog-row__link").click();
+    await firstRow.locator(".blog-row__article").click();
     await expect(page).toHaveURL(/\/blog\//);
     await expect(page.locator("h1.title")).toBeVisible();
     await expect(page.locator("article.medium-content")).toBeVisible();
@@ -120,7 +120,7 @@ test.describe("smoke", () => {
     await expect(page.locator(".blog-story")).toHaveAttribute("data-active-index", "1");
     await expect(rows.nth(1)).toHaveClass(/is-active/);
     await expect(page.locator(".blog-stage__dot").nth(1)).toHaveAttribute("aria-current", "true");
-    await expect(page.locator(".blog-stage__image.is-active")).toHaveCount(1);
+    await expect(page.locator(".blog-stage__image")).toHaveCount(1);
     await expect(page.locator(".blog-stage")).toHaveCSS("position", "sticky");
 
     const lastIndex = count - 1;
@@ -214,6 +214,35 @@ test.describe("smoke", () => {
   test("unknown route shows the 404 page", async ({ page }) => {
     await page.goto("/no-such-page", { waitUntil: "domcontentloaded" });
     await expect(page.locator("h1")).toHaveText("404 - Page Not Found");
+  });
+});
+
+test.describe("blog stacked grid (<1024px)", () => {
+  test.use({ viewport: { width: 900, height: 900 } });
+
+  test("caps width, uses two old-style columns and whole-card links", async ({ page }) => {
+    await page.goto("/blog");
+
+    const rows = page.locator(".blog-row");
+    if ((await rows.count()) === 0) return;
+
+    await expect(page.locator(".blog-stage")).toBeHidden();
+
+    const columnCount = await page
+      .locator(".blog-list")
+      .evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(" ").length);
+    expect(columnCount).toBe(2);
+
+    const sectionWidth = await page
+      .locator(".blog-section")
+      .evaluate((el) => el.getBoundingClientRect().width);
+    expect(sectionWidth).toBeLessThanOrEqual(897); // 56rem max-width below 1024px
+
+    const firstCard = page.locator(".blog-row__article").first();
+    await expect(firstCard).toHaveAttribute("href", /^\/blog\//);
+    // Whole card is a single link — no nested controls or Read Article CTA.
+    await expect(firstCard.locator("a, button")).toHaveCount(0);
+    await expect(page.locator(".blog-row__link")).toHaveCount(0);
   });
 });
 
