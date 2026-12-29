@@ -233,7 +233,7 @@ test.describe("smoke", () => {
     expect(errors, "unexpected console errors on /").toEqual([]);
   });
 
-  test("reviews spotlight rail tracks the active card and scrolls selection to centre", async ({
+  test("reviews list tracks the active card and scrolls rail selection to centre", async ({
     page,
   }) => {
     const errors = await assertNoUnexpectedConsoleErrors(page);
@@ -241,48 +241,39 @@ test.describe("smoke", () => {
 
     const railDots = page.locator(".reviews-rail__dot");
     const cells = page.locator(".reviews-grid__cell");
-    const grid = page.locator(".reviews-grid");
     const count = await cells.count();
     expect(count).toBeGreaterThan(1);
     await expect(railDots).toHaveCount(count);
     await expect(page.locator(".reviews-rail")).toBeVisible();
-    // Desktop fits every card, so reviews are pinned full-viewport slides.
-    await expect(grid).toHaveClass(/reviews-grid--staged/);
-    await expect(page.locator(".reviews-step")).toHaveCount(count);
 
-    // Only the active review is visible at a time; initially that is the first.
-    const initialVisibility = await page.evaluate(() => {
-      const cells = [...document.querySelectorAll(".reviews-grid__cell")];
+    // All review cards are visible in the continuous list.
+    const initial = await page.evaluate(() => {
+      const cards = [...document.querySelectorAll(".reviews-grid__cell")];
       return {
-        active: cells.findIndex((cell) => cell.classList.contains("is-active")),
-        visible: cells.filter((cell) => Number(getComputedStyle(cell).opacity) > 0.5).length,
+        active: cards.findIndex((card) => card.classList.contains("is-active")),
+        opacities: cards.map((card) => Number(getComputedStyle(card).opacity)),
       };
     });
-    expect(initialVisibility).toEqual({ active: 0, visible: 1 });
+    expect(initial.active).toBe(0);
+    expect(initial.opacities.every((value) => value > 0.5)).toBe(true);
 
     const accents = await page.evaluate(() => {
       const dots = [...document.querySelectorAll(".reviews-rail__dot")];
       const cards = [...document.querySelectorAll(".reviews-grid__cell")];
-      return cards.map((cell, index) => ({
+      return cards.map((card, index) => ({
         dot: getComputedStyle(dots[index]).getPropertyValue("--review-accent").trim(),
-        cell: getComputedStyle(cell).getPropertyValue("--review-accent").trim(),
+        cell: getComputedStyle(card).getPropertyValue("--review-accent").trim(),
       }));
     });
     for (const pair of accents) expect(pair.dot).toBe(pair.cell);
     expect(new Set(accents.map((pair) => pair.cell)).size).toBe(accents.length);
 
     const last = count - 1;
-    const scrollStepToCenter = async (index: number) => {
-      await page.evaluate((idx) => {
-        const step = document.querySelectorAll(".reviews-step")[idx];
-        const rect = step.getBoundingClientRect();
-        window.scrollTo(
-          0,
-          rect.top + window.scrollY + rect.height / 2 - window.innerHeight / 2
-        );
-      }, index);
-    };
-    await scrollStepToCenter(last);
+    await page.evaluate((index) => {
+      const cell = document.querySelectorAll(".reviews-grid__cell")[index];
+      const rect = cell.getBoundingClientRect();
+      window.scrollTo(0, rect.top + window.scrollY + rect.height / 2 - window.innerHeight / 2);
+    }, last);
     await expect
       .poll(() =>
         page.evaluate(
@@ -302,25 +293,25 @@ test.describe("smoke", () => {
       )
       .toBe(true);
 
-    // Edge slides highlight as soon as the reading line enters their step,
-    // not only once their centre is close. Check the last slide near its top
-    // edge and the first near its bottom edge (scrolling upward).
-    const stepBounds = await page.evaluate(() =>
-      [...document.querySelectorAll(".reviews-step")].map((step) => {
-        const rect = step.getBoundingClientRect();
+    // Edge reviews highlight as soon as the reading line enters their card,
+    // not only once their centre is close — even for the longest/shortest
+    // cards. Check the last card near its top edge and the first near its
+    // bottom edge (scrolling upward).
+    const cardBounds = await page.evaluate(() =>
+      [...document.querySelectorAll(".reviews-grid__cell")].map((cell) => {
+        const rect = cell.getBoundingClientRect();
         return { top: rect.top + window.scrollY, bottom: rect.bottom + window.scrollY };
       })
     );
     await page.evaluate((bounds) => {
       const line = window.innerHeight * 0.5;
       window.scrollTo(0, bounds.top + 6 - line);
-    }, stepBounds[last]);
+    }, cardBounds[last]);
     await expect
       .poll(() =>
-        page.evaluate((index) =>
-          document
-            .querySelectorAll(".reviews-grid__cell")[index]
-            ?.classList.contains("is-active"),
+        page.evaluate(
+          (index) =>
+            document.querySelectorAll(".reviews-grid__cell")[index]?.classList.contains("is-active"),
           last
         )
       )
@@ -329,19 +320,14 @@ test.describe("smoke", () => {
     await page.evaluate((bounds) => {
       const line = window.innerHeight * 0.5;
       window.scrollTo(0, bounds.bottom - 6 - line);
-    }, stepBounds[0]);
+    }, cardBounds[0]);
     await expect
       .poll(() =>
-        page.evaluate(() => ({
-          active: document
-            .querySelectorAll(".reviews-grid__cell")[0]
-            ?.classList.contains("is-active"),
-          visible: [...document.querySelectorAll(".reviews-grid__cell")].filter(
-            (cell) => Number(getComputedStyle(cell).opacity) > 0.5
-          ).length,
-        }))
+        page.evaluate(() =>
+          document.querySelectorAll(".reviews-grid__cell")[0]?.classList.contains("is-active")
+        )
       )
-      .toEqual({ active: true, visible: 1 });
+      .toBe(true);
 
     // Clicking the first reviewer scrolls that review to the reading line and
     // activates its accent rail.
@@ -374,80 +360,11 @@ test.describe("smoke", () => {
     expect(errors, "unexpected console errors on /").toEqual([]);
   });
 
-  test("reviews carousel wheel advances one slide per gesture regardless of delta", async ({
-    page,
-  }) => {
-    const errors = await assertNoUnexpectedConsoleErrors(page);
-    await page.goto("/");
-    await expect(page.locator(".reviews-grid")).toHaveClass(/reviews-grid--staged/);
-
-    const activeIndex = () =>
-      page.evaluate(() => {
-        const cells = [...document.querySelectorAll(".reviews-grid__cell")];
-        return cells.findIndex((cell) => cell.classList.contains("is-active"));
-      });
-    const scrollToStepCenter = async (index: number) => {
-      await page.evaluate((idx) => {
-        const step = document.querySelectorAll(".reviews-step")[idx];
-        const rect = step.getBoundingClientRect();
-        window.scrollTo(0, rect.top + window.scrollY + rect.height / 2 - window.innerHeight / 2);
-      }, index);
-      await page.waitForTimeout(500);
-    };
-
-    await scrollToStepCenter(0);
-    await expect.poll(activeIndex).toBe(0);
-    await page.mouse.move(500, 400);
-
-    // One huge wheel tick must advance exactly one slide (to #2, not #3).
-    await page.mouse.wheel(0, 1800);
-    await expect.poll(activeIndex).toBe(1);
-    await page.waitForTimeout(900);
-    expect(await activeIndex()).toBe(1);
-
-    // A rapid burst of wheel events is still one gesture: #2 -> #3 only.
-    await page.evaluate(() => {
-      const target = document.querySelector(".reviews-grid");
-      for (let i = 0; i < 4; i++) {
-        target?.dispatchEvent(
-          new WheelEvent("wheel", { deltaY: 320, bubbles: true, cancelable: true })
-        );
-      }
-    });
-    await expect.poll(activeIndex).toBe(2);
-    await page.waitForTimeout(900);
-    expect(await activeIndex()).toBe(2);
-
-    // Even a tiny upward nudge advances exactly one slide: #3 -> #2 -> #1.
-    await page.mouse.wheel(0, -8);
-    await expect.poll(activeIndex).toBe(1);
-    await page.waitForTimeout(900);
-    expect(await activeIndex()).toBe(1);
-    await page.mouse.wheel(0, -8);
-    await expect.poll(activeIndex).toBe(0);
-    await page.waitForTimeout(900);
-    expect(await activeIndex()).toBe(0);
-
-    // At the last slide a downward wheel leaves the carousel normally.
-    await scrollToStepCenter(2);
-    await expect.poll(activeIndex).toBe(2);
-    const beforeLeave = await page.evaluate(() => window.scrollY);
-    await page.mouse.wheel(0, 900);
-    await expect
-      .poll(() => page.evaluate(() => window.scrollY), { timeout: 3000 })
-      .toBeGreaterThan(beforeLeave + 40);
-
-    expect(errors, "unexpected console errors on /").toEqual([]);
-  });
-
   test("reviews mobile hides the chapter rail and keeps accent-tinted cards", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/");
 
     await expect(page.locator(".reviews-rail")).toBeHidden();
-    // On a narrow/short viewport the tallest review can exceed the viewport,
-    // so the section keeps the normal-flow single-card fallback there.
-    await expect(page.locator(".reviews-grid")).not.toHaveClass(/reviews-grid--staged/);
     const info = await page.evaluate(() => {
       const cells = [...document.querySelectorAll(".reviews-grid__cell")];
       return {
@@ -457,34 +374,12 @@ test.describe("smoke", () => {
         ),
         opacity: cells.map((cell) => Number(getComputedStyle(cell).opacity)),
         overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
-        depthAnimation: getComputedStyle(cells[0]).animationName,
       };
     });
     expect(info.count).toBeGreaterThan(1);
     expect(new Set(info.accents).size).toBe(info.accents.length);
     expect(info.overflow).toBe(false);
-    // Only the first review is visible on mobile too.
-    expect(info.opacity[0]).toBe(1);
-    expect(info.opacity.slice(1).every((value) => value === 0)).toBe(true);
-    // No desktop scroll-depth animation on mobile.
-    expect(info.depthAnimation).toBe("none");
-  });
-
-  test("reviews fall back to normal flow when the tallest card exceeds the viewport", async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width: 360, height: 640 });
-    await page.goto("/");
-
-    const grid = page.locator(".reviews-grid");
-    await expect(grid).not.toHaveClass(/reviews-grid--staged/);
-    // Normal-flow mode still shows only the first review initially.
-    const visibility = await page.evaluate(() => {
-      const cells = [...document.querySelectorAll(".reviews-grid__cell")];
-      return cells.map((cell) => Number(getComputedStyle(cell).opacity));
-    });
-    expect(visibility[0]).toBe(1);
-    expect(visibility.slice(1).every((value) => value === 0)).toBe(true);
+    expect(info.opacity.every((value) => value > 0.5)).toBe(true);
   });
 
   test("blog index lists posts and links to a post page", async ({ page }) => {
