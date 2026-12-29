@@ -3,6 +3,15 @@
 // shared .glass-card utility (global.css); cursor-driven 3D tilt from the
 // shared TiltCard wrapper. This file owns layout, spacing, and type.
 .experience-timeline {
+  // Shared geometry for the rail, segments, dots and the reading-line
+  // timeline (`scroll-effects.scss`). `--experience-rail-x` is measured from
+  // the item box: timeline padding (1.75rem) minus the rail's left offset
+  // (0.45rem).
+  --experience-rail-x: -1.3rem;
+  --experience-dot-y: 1.35rem;
+  --experience-gap: clamp(1rem, 3vw, 1.5rem);
+  --experience-rail-end: 0.5rem;
+
   position: relative;
   width: 100%;
   // Room for the rail + dots on the left of every card.
@@ -14,7 +23,7 @@
     position: absolute;
     left: 0.45rem;
     top: 0.5rem;
-    bottom: 0.5rem;
+    bottom: var(--experience-rail-end);
     width: 2px;
     border-radius: 1px;
     background: linear-gradient(
@@ -25,55 +34,135 @@
     );
   }
 
-  // Scroll-scrubbed progress spine painted over the static ::before rail.
-  // Hidden by default so browsers without `animation-timeline: view()` or
-  // reduced-motion visitors see only the static rail; scroll-effects.scss
-  // activates it inside the progressive-enhancement gate.
-  &__rail-fill {
-    position: absolute;
-    left: 0.45rem;
-    top: 0.5rem;
-    bottom: 0.5rem;
-    width: 2px;
-    border-radius: 1px;
-    background: linear-gradient(
-      to bottom,
-      color-mix(in srgb, var(--brand-color-light) 70%, var(--brand-color)),
-      var(--brand-color),
-      var(--brand-color-ink)
-    );
-    transform-origin: top center;
-    opacity: 0;
-    pointer-events: none;
-  }
-
   &__item {
     position: relative;
-    margin-bottom: clamp(1rem, 3vw, 1.5rem);
+    margin-bottom: var(--experience-gap);
 
     &:last-child {
       margin-bottom: 0;
     }
   }
 
+  &__entry {
+    min-width: 0;
+  }
+
+  // One measured rail segment per row, from this row's dot to the next
+  // row's dot (the last row runs to the end of the rail). Its own view
+  // timeline is the driver for the scroll-scrubbed fill, playhead and dot
+  // boinks in scroll-effects.scss.
+  &__segment {
+    position: absolute;
+    left: var(--experience-rail-x);
+    top: var(--experience-dot-y);
+    width: 2px;
+    height: calc(100% + var(--experience-gap));
+    pointer-events: none;
+
+    .experience-timeline__item:last-child & {
+      height: calc(100% - var(--experience-dot-y) - var(--experience-rail-end));
+    }
+  }
+
+  // Scrolled progress spine for this segment. Hidden by default so browsers
+  // without `animation-timeline` or reduced-motion visitors see only the
+  // static rail; scroll-effects.scss activates it inside the progressive-
+  // enhancement gate.
+  &__rail-fill {
+    position: absolute;
+    inset: 0;
+    border-radius: 1px;
+    // Symmetric so consecutive segments meet on the same color at each dot.
+    background: linear-gradient(
+      to bottom,
+      var(--brand-color-light),
+      var(--brand-color) 50%,
+      var(--brand-color-light)
+    );
+    transform-origin: top center;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  // Leading-edge playhead that rides the rail from one dot to the next.
+  // The wrapper is full segment height so translateY(100%) lands exactly on
+  // the bottom dot without squashing the knob.
+  &__marker {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    pointer-events: none;
+
+    &::before {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: 50%;
+      width: 0.75rem;
+      height: 0.75rem;
+      margin: -0.375rem 0 0 -0.375rem;
+      border-radius: 50%;
+      background: var(--brand-color-light);
+      box-shadow:
+        0 0 0 4px color-mix(in srgb, var(--brand-color) 18%, transparent),
+        0 0 14px 2px color-mix(in srgb, var(--brand-color-light) 65%, transparent);
+    }
+  }
+
   // Dedicated host for the scroll-driven 3D card arrival so it never fights
-  // MotionDiv's transform on __item or TiltCard's cursor tilt on __card.
+  // MotionDiv's transform on __entry or TiltCard's cursor tilt on __card.
   &__stage {
     min-width: 0;
   }
 
-  // Dot sitting on the rail, aligned with the card title.
+  // Dots sit on the segment boundaries, centred on the rail. The lead dot
+  // tops the first segment; every later dot bottoms the preceding segment so
+  // its boink shares that segment's timeline. Inner fill and pulse ring are
+  // animated only inside scroll-effects.scss's motion/supports gate.
   &__dot {
     position: absolute;
-    left: -1.65rem;
-    top: 1.35rem;
-    z-index: 1;
+    left: 50%;
+    z-index: 2;
     width: 0.8rem;
     height: 0.8rem;
+    margin-left: -0.4rem;
     border-radius: 50%;
     background: var(--bg-primary);
     border: 2px solid var(--brand-color);
     box-shadow: 0 0 0 4px rgba(var(--brand-color-rgb), 0.15);
+
+    &--lead {
+      top: 0;
+      margin-top: -0.4rem;
+    }
+
+    &--end {
+      bottom: 0;
+      margin-bottom: -0.4rem;
+    }
+
+    &::before,
+    &::after {
+      content: "";
+      position: absolute;
+      border-radius: 50%;
+      pointer-events: none;
+    }
+
+    // Brand-filled core that stays lit once the playhead has passed.
+    &::before {
+      inset: 1px;
+      background: var(--brand-color);
+      opacity: 0;
+      transform: scale(0.5);
+    }
+
+    // Expanding pulse ring fired when the playhead lands.
+    &::after {
+      inset: -2px;
+      border: 2px solid var(--brand-color-light);
+      opacity: 0;
+    }
   }
 
   &__card {

@@ -53,10 +53,57 @@ test.describe("smoke", () => {
     await expect
       .poll(() => timelineStage.evaluate((el) => Number(getComputedStyle(el).opacity)))
       .toBe(1);
-    const railFill = page.locator(".experience-timeline__rail-fill");
+    const railFill = page.locator(".experience-timeline__rail-fill").first();
     await expect
       .poll(() => railFill.evaluate((el) => Number(getComputedStyle(el).opacity)))
       .toBe(1);
+
+    // Segmented rail: one segment per row, and the playhead traverses each
+    // dot-to-dot segment faster than page scroll before triggering the
+    // destination dot's spring boink.
+    const segmentCount = await page.locator(".experience-timeline__segment").count();
+    expect(segmentCount).toBe(await page.locator(".experience-timeline__item").count());
+    const segment = await page.evaluate(() => {
+      const el = document.querySelector(".experience-timeline__segment");
+      if (!el) return null;
+      const rect = el.getBoundingClientRect();
+      return { top: rect.top + window.scrollY, height: rect.height, line: window.innerHeight * 0.6 };
+    });
+    expect(segment).not.toBeNull();
+    if (!segment) return;
+
+    // 72% entry is when the fill and playhead reach the bottom dot; sample
+    // mid-sweep to prove the playhead actually travels at a scroll-linked
+    // differential speed rather than staying pinned to the viewport.
+    await page.evaluate(
+      ({ top, height, line }) => window.scrollTo(0, top - line + height * 0.36),
+      segment
+    );
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const seg = document.querySelector(".experience-timeline__segment");
+          const fill = seg?.querySelector(".experience-timeline__rail-fill");
+          const marker = seg?.querySelector(".experience-timeline__marker");
+          if (!seg || !fill || !marker) return 0;
+          return new DOMMatrixReadOnly(getComputedStyle(marker).transform).f / seg.getBoundingClientRect().height;
+        })
+      )
+      .toBeGreaterThan(0.3);
+
+    await page.evaluate(
+      ({ top, height, line }) => window.scrollTo(0, top - line + height * 0.72),
+      segment
+    );
+    await expect
+      .poll(() =>
+        page
+          .locator(".experience-timeline__dot--end")
+          .first()
+          .evaluate((el) => new DOMMatrixReadOnly(getComputedStyle(el).transform).a)
+      )
+      .toBeGreaterThan(1.2);
+
     const hasHorizontalOverflow = await page.evaluate(
       () => document.documentElement.scrollWidth > window.innerWidth + 1
     );
@@ -290,6 +337,7 @@ test.describe("prefers-reduced-motion", () => {
       const selectors = [
         ".section-header",
         ".experience-timeline__rail-fill",
+        ".experience-timeline__marker",
         ".experience-timeline__stage",
         ".experience-timeline__dot",
       ];
@@ -306,6 +354,7 @@ test.describe("prefers-reduced-motion", () => {
     // ::before rail renders.
     const railFillOpacity = await page
       .locator(".experience-timeline__rail-fill")
+      .first()
       .evaluate((el) => getComputedStyle(el).opacity);
     expect(railFillOpacity).toBe("0");
 
