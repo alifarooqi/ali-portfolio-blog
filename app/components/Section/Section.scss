@@ -132,6 +132,34 @@
   }
 }
 
+// Shared desktop scrollytelling header: keep the section label pinned at the
+// viewport midpoint while the content column scrolls in normal flow. Used by
+// Experience and Reviews (and opt-in for any section via the Section
+// `stickyHeader` prop). Sticky is desktop-only so phone/tablet scrolling stays
+// simple and native.
+@media screen and (min-width: 1024px) {
+  .section-wrapper .section.section-sticky-header {
+    .section-header {
+      align-items: flex-start;
+
+      .section-header-inner {
+        position: sticky;
+        top: 50svh;
+        translate: 0 -50%;
+      }
+    }
+  }
+}
+
+// Mid-desktop (1024–1279px): the fixed radial Menu button sits in the left
+// gutter; extra inline padding keeps both sticky layouts clear of it, matching
+// the Projects section's mid-desktop spacing.
+@media screen and (min-width: 1024px) and (max-width: 1279px) {
+  .section-wrapper .section.section-sticky-header {
+    padding-inline: 6rem;
+  }
+}
+
 // Per-section webp backgrounds removed — background is now rendered globally
 // by <ShaderBackground />. Committed images remain as the no-JS / no-WebGL
 // fallback inside that component.

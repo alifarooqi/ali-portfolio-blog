@@ -76,7 +76,12 @@ const Section = forwardRef<HTMLDivElement, SectionProps>(
         variants={staggerContainer}
         id={sectionConfig.key}
       >
-        <div className={`section${isReversed ? " section-reverse" : ""}`} ref={innerDivRef}>
+        <div
+          className={`section${isReversed ? " section-reverse" : ""}${
+            stickyHeader ? " section-sticky-header" : ""
+          }`}
+          ref={innerDivRef}
+        >
           <h2 className="section-header">
             {stickyHeader ? (
               <span className="section-header-inner">

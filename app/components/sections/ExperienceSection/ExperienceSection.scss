@@ -226,32 +226,8 @@
   }
 }
 
-// Desktop scrollytelling: keep the left header column pinned near the
-// viewport centre while only the timeline column scrolls past. The h2 stays
-// the full-height column with its divider; the inner span is what sticks.
-// Below 1024px — including all phone/tablet layouts — the header flows above
-// the cards as before so mobile scrolling stays simple and native.
-@media screen and (min-width: 1024px) {
-  .experience-section.section-wrapper {
-    .section .section-header {
-      align-items: flex-start;
-
-      .section-header-inner {
-        position: sticky;
-        top: 50svh;
-        translate: 0 -50%;
-      }
-    }
-  }
-}
-
-// Mid-desktop (1024–1279px): the fixed radial Menu button sits in the left
-// gutter; extra inline padding keeps the sticky header clear of it, mirroring
-// the Projects section's mid-desktop padding.
-@media screen and (min-width: 1024px) and (max-width: 1279px) {
-  .experience-section.section-wrapper {
-    .section {
-      padding-inline: 6rem;
-    }
-  }
+// Experience uses the rail/timeline as its vertical guide already; suppress
+// Section's hairline column divider only here so the two lines don't stack.
+.experience-section.section-wrapper .section .section-header {
+  border-right: none;
 }

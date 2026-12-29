@@ -112,7 +112,7 @@ test.describe("smoke", () => {
     expect(errors, "unexpected console errors on /").toEqual([]);
   });
 
-  test("experience header sticks while timeline scrolls, using the shared accent sequence", async ({
+  test("experience border, reversed sticky reviews, and shared accent sequence", async ({
     page,
   }) => {
     const errors = await assertNoUnexpectedConsoleErrors(page);
@@ -135,43 +135,100 @@ test.describe("smoke", () => {
     // Both sections start on the same wheel slot as the brand blue in Blogs.
     expect(accents.experience[0]).toBe(accents.projects[0]);
 
-    const geometry = await page.evaluate(() => {
-      const section = document.querySelector(".experience-section");
-      if (!section) return null;
-      const rect = section.getBoundingClientRect();
+    const borders = await page.evaluate(() => {
+      const read = (selector: string, property: "borderRightWidth" | "borderLeftWidth") => {
+        const el = document.querySelector(selector);
+        return el ? getComputedStyle(el)[property] : null;
+      };
       return {
-        top: rect.top + window.scrollY,
-        bottom: rect.bottom + window.scrollY,
+        experienceRight: read(".experience-section .section-header", "borderRightWidth"),
+        contactRight: read("#contact .section-header", "borderRightWidth"),
+        reviewLeft: read(".review-section .section-header", "borderLeftWidth"),
+      };
+    });
+    // Experience drops its divider (the timeline rail is the guide); other
+    // sections keep the standard header border.
+    expect(borders.experienceRight).toBe("0px");
+    expect(borders.contactRight).not.toBe("0px");
+    expect(borders.reviewLeft).not.toBe("0px");
+
+    const layout = await page.evaluate(() => {
+      const section = (selector: string) => {
+        const el = document.querySelector(selector);
+        if (!el) return null;
+        const rect = el.getBoundingClientRect();
+        return {
+          top: rect.top + window.scrollY,
+          bottom: rect.bottom + window.scrollY,
+          left: rect.left,
+        };
+      };
+      const reviewSection = document.querySelector(".review-section .section");
+      const reviewHeader = section(".review-section .section-header");
+      const reviewContent = section(".review-section .section-content");
+      const inner = document.querySelector(".review-section .section-header-inner");
+      return {
+        experience: section(".experience-section"),
+        review: section(".review-section"),
+        reviewFlex: reviewSection ? getComputedStyle(reviewSection).flexDirection : null,
+        reviewTextAlign: document.querySelector(".review-section .section-content")
+          ? getComputedStyle(document.querySelector(".review-section .section-content")!).textAlign
+          : null,
+        reviewHeaderLeft: reviewHeader?.left ?? null,
+        reviewContentLeft: reviewContent?.left ?? null,
+        reviewHeaderInnerPosition: inner ? getComputedStyle(inner).position : null,
         viewport: window.innerHeight,
       };
     });
-    expect(geometry).not.toBeNull();
-    if (!geometry) return;
+    expect(layout.experience).not.toBeNull();
+    expect(layout.review).not.toBeNull();
+    if (!layout.experience || !layout.review) return;
+    // Reversed reviews: heading column on the right, content column on the
+    // left, right-aligned copy, same sticky header mechanism as Experience.
+    expect(layout.reviewFlex).toBe("row-reverse");
+    expect(layout.reviewTextAlign).toBe("right");
+    expect(layout.reviewHeaderInnerPosition).toBe("sticky");
+    expect(layout.reviewHeaderLeft).not.toBeNull();
+    expect(layout.reviewContentLeft).not.toBeNull();
+    expect(layout.reviewHeaderLeft!).toBeGreaterThan(layout.reviewContentLeft!);
 
-    const measureCenter = () =>
-      page.evaluate(() => {
-        const inner = document.querySelector(".experience-section .section-header-inner");
+    const measureCenter = (selector: string) =>
+      page.evaluate((sel) => {
+        const inner = document.querySelector(sel);
         if (!inner) return null;
         const rect = inner.getBoundingClientRect();
         return rect.top + rect.height / 2;
-      });
+      }, selector);
 
-    const firstScroll = geometry.top + 160;
-    const secondScroll = Math.min(firstScroll + 200, geometry.bottom - 220);
-    await page.evaluate((y) => window.scrollTo(0, y), firstScroll);
-    await expect.poll(measureCenter).not.toBeNull();
-    const firstCenter = await measureCenter();
-    await page.evaluate((y) => window.scrollTo(0, y), secondScroll);
-    const secondCenter = await measureCenter();
+    const checkSticky = async (
+      section: { top: number; bottom: number },
+      selector: string
+    ) => {
+      const firstScroll = section.top + 160;
+      const secondScroll = Math.min(firstScroll + 200, section.bottom - 220);
+      await page.evaluate((y) => window.scrollTo(0, y), firstScroll);
+      // Let the 0.3s section-active lift transition settle before measuring.
+      await page.waitForTimeout(400);
+      await expect.poll(() => measureCenter(selector)).not.toBeNull();
+      const firstCenter = await measureCenter(selector);
+      await page.evaluate((y) => window.scrollTo(0, y), secondScroll);
+      await page.waitForTimeout(400);
+      const secondCenter = await measureCenter(selector);
+      expect(firstCenter).not.toBeNull();
+      expect(secondCenter).not.toBeNull();
+      if (firstCenter === null || secondCenter === null) return;
+      // Label stays near the viewport midpoint while its content column
+      // scrolls (the active section lift shifts it up by 5px).
+      expect(Math.abs(firstCenter - layout.viewport * 0.5)).toBeLessThan(16);
+      expect(Math.abs(secondCenter - layout.viewport * 0.5)).toBeLessThan(16);
+      // The header's own scroll-rise entrance can leave a few px of residual
+      // translate at the first sample; a non-sticky header would move by the
+      // full scroll delta.
+      expect(Math.abs(secondCenter - firstCenter)).toBeLessThan(12);
+    };
 
-    expect(firstCenter).not.toBeNull();
-    expect(secondCenter).not.toBeNull();
-    if (firstCenter === null || secondCenter === null) return;
-    // Header label stays near the viewport midpoint while the right column
-    // scrolls (the active section lift shifts it up by 5px).
-    expect(Math.abs(firstCenter - geometry.viewport * 0.5)).toBeLessThan(16);
-    expect(Math.abs(secondCenter - geometry.viewport * 0.5)).toBeLessThan(16);
-    expect(Math.abs(secondCenter - firstCenter)).toBeLessThan(1.5);
+    await checkSticky(layout.experience, ".experience-section .section-header-inner");
+    await checkSticky(layout.review, ".review-section .section-header-inner");
 
     expect(errors, "unexpected console errors on /").toEqual([]);
   });

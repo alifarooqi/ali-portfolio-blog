@@ -55,7 +55,7 @@ function ReviewCard({ review }: { review: Review }) {
 }
 
 const ReviewSection = forwardRef<HTMLDivElement>((_, ref) => (
-  <Section ref={ref} sectionConfig={reviewSectionConfig}>
+  <Section ref={ref} sectionConfig={reviewSectionConfig} isReversed stickyHeader extraClass="review-section">
     <h3 className="reviews-intro">
       <MessageSquareQuote /> What do others say?
     </h3>

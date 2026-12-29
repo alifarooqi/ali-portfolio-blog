@@ -122,3 +122,22 @@
     gap: 1.25rem;
   }
 }
+
+// Reversed desktop layout mirrors the card chrome toward the divider on the
+// right: quote mark and attribution footer align with the right-aligned copy
+// from Section.section-reverse. Mobile/tablet keep the normal reading flow.
+@media (min-width: 769px) {
+  .review-section.section-wrapper .section.section-reverse {
+    .review-card__quote-mark {
+      align-self: flex-end;
+    }
+
+    .review-card__footer {
+      flex-direction: row-reverse;
+    }
+
+    .review-attribution {
+      text-align: right;
+    }
+  }
+}
