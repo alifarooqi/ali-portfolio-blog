@@ -208,7 +208,7 @@ test.describe("projects scrollytelling", () => {
     expect(errors).toEqual([]);
   });
 
-  test("flying object layer follows hero → projects → exit and unmounts off-home", async ({
+  test("flying object layer follows hero → projects → roaming companion and unmounts off-home", async ({
     page,
   }) => {
     const errors = collectUnexpectedConsoleErrors(page);
@@ -226,16 +226,33 @@ test.describe("projects scrollytelling", () => {
     await scrollToRowCenter(page, 1);
     await expect(layer).toHaveAttribute("data-phase", "project");
 
-    // Past the section's exit window the object has faded back into the shader.
+    // Past Projects the object no longer fades away: it stays on screen as a
+    // roaming companion through the remaining home sections.
     const pastProjects = await page.evaluate(() => {
       const section = document.getElementById("projects")!;
       const rect = section.getBoundingClientRect();
       return rect.bottom + window.scrollY - window.innerHeight * 0.15;
     });
     await page.evaluate((y) => window.scrollTo(0, y), pastProjects);
-    await expect(layer).toHaveAttribute("data-phase", "gone");
+    await expect(layer).toHaveAttribute("data-phase", "roam");
+    const canvasOpacity = () =>
+      layer
+        .locator("canvas")
+        .evaluate((el: HTMLCanvasElement) => Number(getComputedStyle(el).opacity));
+    await expect.poll(canvasOpacity).toBeGreaterThan(0.7);
 
-    // Scrolling back up brings it back at the hero anchor.
+    for (const sectionId of ["about", "experience", "review", "contact"]) {
+      await page.evaluate((id) => {
+        const section = document.getElementById(id);
+        if (!section) return;
+        const rect = section.getBoundingClientRect();
+        window.scrollTo(0, rect.top + window.scrollY + window.innerHeight * 0.6);
+      }, sectionId);
+      await expect(layer).toHaveAttribute("data-phase", "roam");
+      await expect.poll(canvasOpacity).toBeGreaterThan(0.7);
+    }
+
+    // Scrolling back up brings it back to the hero anchor.
     await page.evaluate(() => window.scrollTo(0, 0));
     await expect(layer).toHaveAttribute("data-phase", "hero");
 

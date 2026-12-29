@@ -9,8 +9,9 @@
  *             Projects section approaches (arc + slight scale dip).
  *   project — pinned to the Projects sticky stage dock while project rows
  *             scroll past; ProjectSection/background handle accent changes.
- *   exit    — after the last row, drifts up/right and fades into the shader.
- *   gone    — off; the layer draws nothing.
+ *   roam    — after the last row the core stays alive as a little companion:
+ *             it hops between left/right perches, jumping and backflipping
+ *             across the page for the rest of the home route.
  */
 
 export interface Point {
@@ -36,7 +37,7 @@ export interface FlightInput {
   projectsBottomDoc: number;
 }
 
-export type FlightPhase = "hero" | "travel" | "project" | "exit" | "gone";
+export type FlightPhase = "hero" | "travel" | "project" | "roam";
 
 export interface FlightState {
   phase: FlightPhase;
@@ -74,9 +75,8 @@ export function getFlightWindows(
   // enough that the stage is on screen and the object docks before the first
   // row reaches the reading line.
   const travelEnd = Math.max(travelStart + 1, projectsTopDoc - viewportH * 0.22);
-  const exitStart = Math.max(travelEnd + 1, projectsBottomDoc - viewportH * 0.9);
-  const exitEnd = exitStart + Math.max(1, viewportH * 0.5);
-  return { travelStart, travelEnd, exitStart, exitEnd };
+  const roamStart = Math.max(travelEnd + 1, projectsBottomDoc - viewportH * 0.9);
+  return { travelStart, travelEnd, roamStart };
 }
 
 export function computeFlight(input: FlightInput): FlightState {
@@ -91,7 +91,7 @@ export function computeFlight(input: FlightInput): FlightState {
   } = input;
   const projectScale = clamp(input.projectScale ?? 1, 0.35, 1.25);
 
-  const { travelStart, travelEnd, exitStart, exitEnd } = getFlightWindows({
+  const { travelStart, travelEnd, roamStart } = getFlightWindows({
     viewportH,
     projectsTopDoc,
     projectsBottomDoc,
@@ -99,8 +99,6 @@ export function computeFlight(input: FlightInput): FlightState {
 
   const bulgeX = Math.min(96, viewportW * 0.045);
   const bulgeY = Math.min(90, viewportH * 0.09);
-  const exitX = Math.min(90, viewportW * 0.06);
-  const exitY = Math.min(84, viewportH * 0.1);
 
   if (scrollY <= travelStart) {
     return {
@@ -130,7 +128,7 @@ export function computeFlight(input: FlightInput): FlightState {
     };
   }
 
-  if (scrollY <= exitStart) {
+  if (scrollY < roamStart) {
     return {
       phase: "project",
       x: stageDock.x,
@@ -141,25 +139,105 @@ export function computeFlight(input: FlightInput): FlightState {
     };
   }
 
-  if (scrollY < exitEnd) {
-    const t = clamp((scrollY - exitStart) / (exitEnd - exitStart), 0, 1);
-    const eased = easeInOutCubic(t);
+  return {
+    phase: "roam",
+    x: stageDock.x,
+    y: stageDock.y,
+    strength: 1,
+    scale: projectScale,
+    travel: 1,
+  };
+}
+
+export interface RoamInput {
+  scrollY: number;
+  /** Scroll position where the Projects phase hands over to the companion. */
+  roamStart: number;
+  viewportW: number;
+  viewportH: number;
+  /** Starting perch (the Projects dock, top-left) at `roamStart`. */
+  dock: Point;
+  /** Visual radius of the object at the roam scale (px). */
+  radius: number;
+  /** Minimum clearance from the viewport edges (px). */
+  margin: number;
+  /** Scroll distance per perch leg; defaults to 1.45× viewport height. */
+  legLength?: number;
+}
+
+export interface RoamState {
+  x: number;
+  y: number;
+  /** 0 at rest, peaks at 1 mid-jump (sin arc). */
+  jump: number;
+  /** 0..1 eased progress of the current leg (0 = resting at a perch). */
+  progress: number;
+  /** Full backflip rotation to add to the body, radians (0 on rest). */
+  flip: number;
+  /** Destination side: -1 left, 1 right. */
+  side: -1 | 1;
+  /** Current leg index; also cycles the accent wheel. */
+  leg: number;
+}
+
+/** Fraction of each scroll leg spent resting before the next leap starts. */
+export const ROAM_REST_FRACTION = 0.32;
+
+/**
+ * Pure companion choreography after Projects. Scroll distance is split into
+ * legs: each leg rests on a gutter perch, then leaps to the opposite side in
+ * a parabolic hop while doing a full backflip. The perch pattern alternates
+ * left/right every leg and top/bottom every two legs:
+ *
+ *   dock (left-top) → right-top → left-bottom → right-bottom → left-top → …
+ *
+ * Positions always stay inside the viewport margins, so the companion never
+ * scrolls away until the reader leaves the home page.
+ */
+export function computeRoamPose(input: RoamInput): RoamState {
+  const { scrollY, roamStart, viewportW, viewportH, dock, radius, margin } = input;
+  const legLength = Math.max(320, input.legLength ?? viewportH * 1.45);
+  const leftX = radius + margin;
+  const rightX = Math.max(leftX, viewportW - radius - margin);
+  const highY = radius + margin + viewportH * 0.06;
+  const lowY = Math.max(highY, viewportH - radius - margin - viewportH * 0.06);
+
+  const perch = (slot: number): { x: number; y: number } => {
+    const side = slot % 2 === 0 ? -1 : 1;
+    const low = ((slot % 4) + 4) % 4 >= 2;
     return {
-      phase: "exit",
-      x: stageDock.x + eased * exitX,
-      y: stageDock.y - eased * exitY,
-      strength: 1 - eased,
-      scale: projectScale * (1 - eased * 0.22),
-      travel: 1,
+      x: side === -1 ? leftX : rightX,
+      y: low ? lowY : highY,
     };
-  }
+  };
+
+  const raw = Math.max(0, scrollY - roamStart) / legLength;
+  const leg = Math.floor(raw);
+  const legT = raw - leg;
+  const u = clamp((legT - ROAM_REST_FRACTION) / (1 - ROAM_REST_FRACTION), 0, 1);
+  const eased = easeInOutCubic(u);
+  const from = leg === 0 ? dock : perch(leg);
+  const to = perch(leg + 1);
+
+  const x = lerp(from.x, to.x, eased);
+  const rawY = lerp(from.y, to.y, eased);
+  // Keep the upward arc inside the top margin: lift only as much as the
+  // current interpolated height allows above the object's top edge.
+  const headroom = Math.max(0, rawY - (radius + margin));
+  const lift = Math.min(viewportH * 0.075, headroom) * Math.sin(Math.PI * u);
+  const y = rawY - lift;
+  const jump = u <= 0 || u >= 1 ? 0 : Math.sin(Math.PI * u);
+  // Backflip direction matches travel: rightward = counter-clockwise.
+  const flipDir = to.x >= from.x ? 1 : -1;
+  const flip = flipDir * Math.PI * 2 * easeInOutCubic(u);
 
   return {
-    phase: "gone",
-    x: stageDock.x + exitX,
-    y: stageDock.y - exitY,
-    strength: 0,
-    scale: projectScale * 0.78,
-    travel: 1,
+    x,
+    y,
+    jump,
+    progress: eased,
+    flip,
+    side: to.x >= from.x ? 1 : -1,
+    leg,
   };
 }

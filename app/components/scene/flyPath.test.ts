@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { computeFlight, easeInOutCubic, getFlightWindows, type FlightInput } from "./flyPath";
+import {
+  ROAM_REST_FRACTION,
+  computeFlight,
+  computeRoamPose,
+  easeInOutCubic,
+  getFlightWindows,
+  type FlightInput,
+} from "./flyPath";
 import { ACCENT_MAX_CYCLE, accentHex, hexToRgb, normalizeAccentSlot } from "./scenePalette";
 
 const baseInput: FlightInput = {
@@ -17,8 +24,7 @@ describe("flyPath windows", () => {
     expect(getFlightWindows(baseInput)).toEqual({
       travelStart: 36,
       travelEnd: 802,
-      exitStart: 2190,
-      exitEnd: 2640,
+      roamStart: 2190,
     });
   });
 
@@ -29,8 +35,7 @@ describe("flyPath windows", () => {
       projectsBottomDoc: 150,
     });
     expect(w.travelEnd).toBeGreaterThan(w.travelStart);
-    expect(w.exitStart).toBeGreaterThan(w.travelEnd);
-    expect(w.exitEnd).toBeGreaterThan(w.exitStart);
+    expect(w.roamStart).toBeGreaterThan(w.travelEnd);
   });
 });
 
@@ -80,38 +85,92 @@ describe("computeFlight", () => {
     expect(f.strength).toBe(1);
   });
 
-  it("carries a custom projects scale through travel, park and exit", () => {
+  it("carries a custom projects scale through travel, park and roam", () => {
     const landed = computeFlight({ ...baseInput, projectScale: 0.7, scrollY: 802 });
     expect(landed.phase).toBe("project");
     expect(landed.scale).toBeCloseTo(0.7, 6);
     const parked = computeFlight({ ...baseInput, projectScale: 0.7, scrollY: 1500 });
     expect(parked.scale).toBeCloseTo(0.7, 6);
-    const midExit = computeFlight({ ...baseInput, projectScale: 0.7, scrollY: 2415 });
-    expect(midExit.scale).toBeCloseTo(0.7 * (1 - 0.5 * 0.22), 6);
+    const roaming = computeFlight({ ...baseInput, projectScale: 0.7, scrollY: 2415 });
+    expect(roaming.phase).toBe("roam");
+    expect(roaming.scale).toBeCloseTo(0.7, 6);
   });
 
-  it("fades and lifts away during the exit phase", () => {
+  it("hands over to roam instead of fading away after the last project row", () => {
     const start = computeFlight({ ...baseInput, scrollY: 2190 });
-    expect(start.phase).toBe("project");
+    expect(start.phase).toBe("roam");
     expect(start.strength).toBe(1);
+    expect(start.x).toBe(220);
+    expect(start.y).toBe(140);
 
-    const mid = computeFlight({ ...baseInput, scrollY: 2415 });
-    expect(mid.phase).toBe("exit");
-    expect(mid.strength).toBeCloseTo(0.5, 6);
-    // exitX = min(90, 1440 * 0.06) = 86.4
-    expect(mid.x).toBeCloseTo(220 + 86.4 * 0.5, 1);
-    expect(mid.y).toBeCloseTo(140 - 84 * 0.5, 1);
-    expect(mid.scale).toBeCloseTo(0.89, 2);
+    const later = computeFlight({ ...baseInput, scrollY: 5200 });
+    expect(later.phase).toBe("roam");
+    expect(later.strength).toBe(1);
+  });
+});
 
-    const end = computeFlight({ ...baseInput, scrollY: 2640 });
-    expect(end.phase).toBe("gone");
-    expect(end.strength).toBe(0);
+describe("computeRoamPose", () => {
+  const legLength = 900 * 1.45;
+  const input = {
+    scrollY: 2190,
+    roamStart: 2190,
+    viewportW: 1440,
+    viewportH: 900,
+    dock: { x: 220, y: 140 },
+    radius: 100,
+    margin: 12,
+  };
+  const leftX = 100 + 12;
+  const rightX = 1440 - 100 - 12;
+  const highY = 100 + 12 + 900 * 0.06;
+  const lowY = 900 - 100 - 12 - 900 * 0.06;
 
-    const justBefore = computeFlight({ ...baseInput, scrollY: 2639.999 });
-    expect(justBefore.phase).toBe("exit");
-    expect(justBefore.strength).toBeCloseTo(0, 3);
-    expect(justBefore.x).toBeCloseTo(end.x, 1);
-    expect(justBefore.y).toBeCloseTo(end.y, 1);
+  it("rests on the project dock at the start of roam", () => {
+    const rest = computeRoamPose(input);
+    expect(rest.x).toBe(220);
+    expect(rest.y).toBe(140);
+    expect(rest.jump).toBe(0);
+    expect(rest.progress).toBe(0);
+    expect(rest.flip).toBe(0);
+    expect(rest.leg).toBe(0);
+  });
+
+  it("leaps to the opposite side with a hop and a full backflip", () => {
+    const midScroll = 2190 + legLength * (ROAM_REST_FRACTION + (1 - ROAM_REST_FRACTION) / 2);
+    const mid = computeRoamPose({ ...input, scrollY: midScroll });
+    expect(mid.x).toBeGreaterThan(input.dock.x);
+    expect(mid.x).toBeLessThanOrEqual(rightX);
+    expect(mid.y).toBeLessThan(highY);
+    expect(mid.jump).toBeGreaterThan(0.9);
+    expect(Math.abs(mid.flip)).toBeCloseTo(Math.PI, 1);
+    expect(mid.side).toBe(1);
+  });
+
+  it("alternates left/right and top/bottom perches across legs", () => {
+    const atRest = (leg: number) =>
+      computeRoamPose({ ...input, scrollY: 2190 + legLength * (leg + 0.05) });
+    const leg1 = atRest(1);
+    const leg2 = atRest(2);
+    const leg3 = atRest(3);
+    const leg4 = atRest(4);
+    expect(leg1.x).toBeCloseTo(rightX, 5);
+    expect(leg1.y).toBeCloseTo(highY, 5);
+    expect(leg2.x).toBeCloseTo(leftX, 5);
+    expect(leg2.y).toBeCloseTo(lowY, 5);
+    expect(leg3.x).toBeCloseTo(rightX, 5);
+    expect(leg3.y).toBeCloseTo(lowY, 5);
+    expect(leg4.x).toBeCloseTo(leftX, 5);
+    expect(leg4.y).toBeCloseTo(highY, 5);
+  });
+
+  it("keeps the companion inside the viewport for every scroll position", () => {
+    for (let step = 0; step <= 40; step++) {
+      const pose = computeRoamPose({ ...input, scrollY: 2190 + step * 220 });
+      expect(pose.x).toBeGreaterThanOrEqual(leftX - 0.001);
+      expect(pose.x).toBeLessThanOrEqual(rightX + 0.001);
+      expect(pose.y - input.radius).toBeGreaterThanOrEqual(input.margin - 0.001);
+      expect(pose.y + input.radius).toBeLessThanOrEqual(900 - input.margin + 0.001);
+    }
   });
 });
 

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import type * as ThreeTypes from "three";
-import { clamp, computeFlight, type FlightPhase } from "./flyPath";
+import { clamp, computeFlight, computeRoamPose, getFlightWindows, type FlightPhase } from "./flyPath";
 import { accentHex, SCENE_PALETTE, hexToRgb, type Rgb, type ScenePalette } from "./scenePalette";
 import { getActiveProjectIndex, resetSceneVisual, sceneVisual } from "./sceneState";
 import "./FlyingObjectLayer.scss";
@@ -12,10 +12,13 @@ import "./FlyingObjectLayer.scss";
  *
  * A faceted low-poly core sits inside a sparse icosahedral synapse cage
  * (glowing nodes + hairline links with travelling pulses), circled by two
- * broken signal arcs with end tips. Active-project accents colour the core
- * rim, cage nodes/edges, arcs, halo and the background constellation's
- * accent. The object travels hero → Projects dock → fades into the shader;
- * trajectory math lives in `flyPath.ts`.
+ * broken signal arcs with end tips. It has big cartoon eyes and brows (Clippy
+ * style) that blink and follow the cursor. Active-project accents colour the
+ * core rim, cage nodes/edges, arcs, halo and the background constellation's
+ * accent. The object travels hero → Projects dock → then stays around as a
+ * little companion, hopping left/right between gutter perches and
+ * backflipping across the page while you scroll. Trajectory math lives in
+ * `flyPath.ts`.
  *
  * Progressive enhancement:
  *   - Mounts only on fine-pointer, ≥1024px viewports with no reduced-motion
@@ -580,6 +583,100 @@ export default function FlyingObjectLayer() {
       const halo = new THREE.Mesh(haloGeo, haloMat);
       haloScene.add(halo);
 
+      // --- Cartoon face: big Clippy-like eyes and brows sitting in front of
+      // the core. Unlit discs are drawn after the core/arcs so the expression
+      // always reads cleanly; the whole face group is a child of root so it
+      // spins and tumbles with the body during backflips.
+      const eyeDiscGeo = new THREE.CircleGeometry(1, 32);
+      const browGeo = new THREE.BoxGeometry(1, 1, 1);
+      geometries.push(eyeDiscGeo, browGeo);
+
+      const eyeOutlineMat = new THREE.MeshBasicMaterial({
+        color: 0x0b1220,
+        transparent: true,
+        depthTest: false,
+        depthWrite: false,
+        toneMapped: false,
+        side: THREE.DoubleSide,
+      });
+      const eyeWhiteMat = new THREE.MeshBasicMaterial({
+        color: 0xf8fbff,
+        transparent: true,
+        depthTest: false,
+        depthWrite: false,
+        toneMapped: false,
+        side: THREE.DoubleSide,
+      });
+      const eyePupilMat = new THREE.MeshBasicMaterial({
+        color: 0x0b1220,
+        transparent: true,
+        depthTest: false,
+        depthWrite: false,
+        toneMapped: false,
+        side: THREE.DoubleSide,
+      });
+      const eyeGlintMat = new THREE.MeshBasicMaterial({
+        color: 0xffffff,
+        transparent: true,
+        depthTest: false,
+        depthWrite: false,
+        toneMapped: false,
+        side: THREE.DoubleSide,
+      });
+      materials.push(eyeOutlineMat, eyeWhiteMat, eyePupilMat, eyeGlintMat);
+
+      const face = new THREE.Group();
+      face.position.set(0, 0.05, 0.78);
+      root.add(face);
+
+      const eyes: Array<{
+        eye: ThreeTypes.Group;
+        pupil: ThreeTypes.Group;
+        brow: ThreeTypes.Mesh;
+        side: -1 | 1;
+        browBaseY: number;
+        browBaseRot: number;
+      }> = [];
+
+      for (const side of [-1, 1] as const) {
+        const eye = new THREE.Group();
+        eye.position.set(side * 0.32, 0, 0);
+
+        const outline = new THREE.Mesh(eyeDiscGeo, eyeOutlineMat);
+        outline.scale.set(0.285, 0.315, 1);
+        outline.renderOrder = 10;
+
+        const white = new THREE.Mesh(eyeDiscGeo, eyeWhiteMat);
+        white.scale.set(0.245, 0.275, 1);
+        white.position.z = 0.01;
+        white.renderOrder = 11;
+
+        const pupil = new THREE.Group();
+        pupil.position.z = 0.02;
+        const pupilMesh = new THREE.Mesh(eyeDiscGeo, eyePupilMat);
+        pupilMesh.scale.set(0.11, 0.12, 1);
+        pupilMesh.renderOrder = 12;
+        const glint = new THREE.Mesh(eyeDiscGeo, eyeGlintMat);
+        glint.scale.set(0.033, 0.033, 1);
+        glint.position.set(-0.038, 0.042, 0.01);
+        glint.renderOrder = 13;
+        pupil.add(pupilMesh, glint);
+
+        eye.add(outline, white, pupil);
+        face.add(eye);
+
+        const brow = new THREE.Mesh(browGeo, eyeOutlineMat);
+        brow.scale.set(0.23, 0.05, 0.02);
+        const browBaseY = 0.45;
+        const browBaseRot = -side * 0.08;
+        brow.position.set(side * 0.32, browBaseY, 0.02);
+        brow.rotation.z = browBaseRot;
+        brow.renderOrder = 14;
+        face.add(brow);
+
+        eyes.push({ eye, pupil, brow, side, browBaseY, browBaseRot });
+      }
+
       // --- Viewport / size
       let vw = 1;
       let vh = 1;
@@ -638,6 +735,11 @@ export default function FlyingObjectLayer() {
       let currentPose = 0;
       let wasVisible = false;
       let raf = 0;
+      let blinkCountdown = 2.2;
+      let blinkPhase = 0;
+      let isBlinking = false;
+      let eyeLookX = 0;
+      let eyeLookY = 0;
 
       const applyPalette = (next: ScenePalette) => {
         palette = next;
@@ -711,12 +813,39 @@ export default function FlyingObjectLayer() {
           layer.dataset.phase = flight.phase;
         }
 
-        // Project accents/poses only apply while the object is docked at the
-        // Projects stage (and as it exits). Hero/travel always use accent 0,
-        // so scrolling back up from a later project never leaves a stray
-        // accent parked in the hero. Index maps onto the shared 12-slot wheel,
-        // matching the DOM accent on the active project row/stage.
-        const accentIndex = flight.phase === "hero" || flight.phase === "travel" ? 0 : activeIndex;
+        // After Projects the core becomes a roaming companion: it hops from
+        // gutter perch to gutter perch (alternating sides) with jumps and
+        // full backflips, staying visible for the rest of the home page.
+        const windows = getFlightWindows({
+          viewportH: vh,
+          projectsTopDoc: projectsRect.top + scrollY,
+          projectsBottomDoc: projectsRect.bottom + scrollY,
+        });
+        const roam =
+          flight.phase === "roam"
+            ? computeRoamPose({
+                scrollY,
+                roamStart: windows.roamStart,
+                viewportW: vw,
+                viewportH: vh,
+                dock: { x: flight.x, y: flight.y },
+                radius: 1.86 * basePx * flight.scale,
+                margin: OBJECT_EDGE_MARGIN,
+              })
+            : null;
+
+        // Project accents/poses apply while docked; hero/travel use accent 0;
+        // roaming cycles the shared 12-slot wheel per leap so each perch has
+        // its own colour personality. Index maps through accentHex(), matching
+        // the DOM accents on project rows/stage and other sections.
+        const accentIndex =
+          flight.phase === "hero" || flight.phase === "travel"
+            ? 0
+            : flight.phase === "project"
+              ? activeIndex
+              : roam
+                ? roam.leg
+                : 0;
         const accentHexValue = accentHex(isDark ? "dark" : "light", accentIndex);
         targetAccent.set(accentHexValue);
         const targetRgb = hexToRgb(accentHexValue);
@@ -738,13 +867,23 @@ export default function FlyingObjectLayer() {
         const strength = flight.strength * appear;
 
         const objectRadius = 1.86 * basePx * flight.scale;
+        // A little perched breathing/sway while roaming; during leaps the
+        // parabolic hop already supplies the motion.
+        const roamRest = roam ? 1 - roam.jump : 0;
+        const bob = idleActive ? Math.sin(elapsed * 2.1) * Math.min(3.2, basePx * 0.055) * roamRest : 0;
+        const sway =
+          idleActive && roam
+            ? Math.sin(elapsed * 1.25) * Math.min(2.4, basePx * 0.04) * roamRest
+            : 0;
+        const targetX = (roam ? roam.x : flight.x) + sway;
+        const targetY = (roam ? roam.y : flight.y) + bob;
         const cx = clamp(
-          flight.x,
+          targetX,
           objectRadius + OBJECT_EDGE_MARGIN,
           Math.max(objectRadius + OBJECT_EDGE_MARGIN, vw - objectRadius - OBJECT_EDGE_MARGIN)
         );
         const cy = clamp(
-          flight.y,
+          targetY,
           objectRadius + OBJECT_EDGE_MARGIN,
           Math.max(objectRadius + OBJECT_EDGE_MARGIN, vh - objectRadius - OBJECT_EDGE_MARGIN)
         );
@@ -777,33 +916,92 @@ export default function FlyingObjectLayer() {
         if (!idleActive && !needsRender) return;
 
         // --- Object pose
+        const extraFlip = roam ? roam.flip : 0;
+        const jumpAmount = roam ? roam.jump : 0;
+        const faceTilt = roam ? 0.68 : 1;
         if (idleActive) core.rotation.y += dt * 0.12;
         core.rotation.x = Math.sin(elapsed * 0.25) * 0.12 + currentPose * 0.08;
         cageGroup.rotation.set(
-          Math.sin(elapsed * 0.3) * 0.09 + currentPose * 0.05,
-          -elapsed * 0.14 + currentPose * 0.12,
-          elapsed * 0.06
+          Math.sin(elapsed * 0.3) * 0.09 + currentPose * 0.05 + extraFlip * 0.16,
+          -elapsed * 0.14 + currentPose * 0.12 + extraFlip * 0.32,
+          elapsed * 0.06 + extraFlip * 0.24
         );
         arcs.forEach((arc, i) => {
           arc.group.rotation.set(
             arc.baseRx + currentPose * (i === 0 ? 0.08 : -0.06) + pointerY * 0.06,
-            arc.baseRy + pointerX * 0.07,
-            arc.baseRz + elapsed * arc.speed + currentPose * arc.poseTilt
+            arc.baseRy + pointerX * 0.07 + extraFlip * 0.18,
+            arc.baseRz +
+              elapsed * arc.speed +
+              currentPose * arc.poseTilt +
+              extraFlip * (i === 0 ? 0.55 : -0.72)
           );
         });
         root.rotation.set(
-          pointerY * 0.14 + Math.sin(elapsed * 0.33) * 0.04,
-          pointerX * 0.2 + Math.sin(elapsed * 0.27) * 0.05,
-          Math.sin(elapsed * 0.22) * 0.035 + currentPose * 0.06
+          (pointerY * 0.14 + Math.sin(elapsed * 0.33) * 0.04) * faceTilt,
+          (pointerX * 0.2 + Math.sin(elapsed * 0.27) * 0.05) * faceTilt,
+          Math.sin(elapsed * 0.22) * 0.035 + currentPose * 0.06 + extraFlip
         );
 
+        // --- Eyes: look toward the cursor, blink regularly, widen mid-leap.
+        const objNdcX = (cx / vw) * 2 - 1;
+        const objNdcY = 1 - (cy / vh) * 2;
+        const relX = clamp(pointerTargetX - objNdcX, -1.5, 1.5);
+        const relY = clamp(pointerTargetY - objNdcY, -1.5, 1.5);
+        const lookTargetX =
+          clamp(relX * 0.95 + Math.sin(elapsed * 0.55) * 0.16, -1, 1) * 0.078 +
+          (roam ? roam.side * roam.jump * 0.022 : 0);
+        const lookTargetY = clamp(relY * 0.8 + Math.sin(elapsed * 0.43) * 0.12, -1, 1) * 0.062;
+        const lookEase = 1 - Math.exp(-dt * 10);
+        eyeLookX += (lookTargetX - eyeLookX) * lookEase;
+        eyeLookY += (lookTargetY - eyeLookY) * lookEase;
+
+        let blinkAmount = 0;
+        if (idleActive) {
+          if (!isBlinking) {
+            blinkCountdown -= dt;
+            if (blinkCountdown <= 0) {
+              isBlinking = true;
+              blinkPhase = 0;
+            }
+          }
+          if (isBlinking) {
+            blinkPhase += dt / 0.16;
+            if (blinkPhase >= 1) {
+              isBlinking = false;
+              blinkPhase = 0;
+              blinkCountdown = 2.4 + Math.random() * 3.2;
+            } else {
+              blinkAmount = Math.sin(Math.PI * blinkPhase);
+            }
+          }
+        } else {
+          isBlinking = false;
+          blinkPhase = 0;
+          blinkAmount = 0;
+        }
+
+        const eyeWide = 1 + jumpAmount * 0.14;
+        const eyeSquashY = eyeWide * (1 - 0.88 * blinkAmount);
+        const browLift = jumpAmount * 0.075 + (roam ? Math.sin(elapsed * 2.1) * 0.01 : 0);
+        const browTilt = jumpAmount * -0.1;
+        for (const eye of eyes) {
+          eye.pupil.position.x = eyeLookX;
+          eye.pupil.position.y = eyeLookY;
+          eye.eye.scale.set(eyeWide, eyeSquashY, 1);
+          eye.brow.position.y = eye.browBaseY + browLift - blinkAmount * 0.035;
+          eye.brow.rotation.z = eye.browBaseRot + browTilt * eye.side;
+        }
+
+        const stretch = jumpAmount * 0.07;
         const scale = basePx * flight.scale * (0.96 + 0.04 * appear);
         const worldX = cx - vw / 2;
         const worldY = vh / 2 - cy;
         root.position.set(worldX, worldY, 0);
-        root.scale.setScalar(scale);
+        root.scale.set(scale * (1 + stretch), scale * (1 - stretch * 0.55), scale);
         halo.position.set(worldX, worldY, -40);
-        halo.scale.setScalar(basePx * flight.scale * 3.0 * (0.85 + 0.15 * appear));
+        halo.scale.setScalar(
+          basePx * flight.scale * 3.0 * (0.85 + 0.15 * appear) * (1 + jumpAmount * 0.12)
+        );
 
         // --- Uniforms
         (coreMat.uniforms.uTime.value as number) = elapsed;
