@@ -374,6 +374,72 @@ test.describe("smoke", () => {
     expect(errors, "unexpected console errors on /").toEqual([]);
   });
 
+  test("reviews carousel wheel advances one slide per gesture regardless of delta", async ({
+    page,
+  }) => {
+    const errors = await assertNoUnexpectedConsoleErrors(page);
+    await page.goto("/");
+    await expect(page.locator(".reviews-grid")).toHaveClass(/reviews-grid--staged/);
+
+    const activeIndex = () =>
+      page.evaluate(() => {
+        const cells = [...document.querySelectorAll(".reviews-grid__cell")];
+        return cells.findIndex((cell) => cell.classList.contains("is-active"));
+      });
+    const scrollToStepCenter = async (index: number) => {
+      await page.evaluate((idx) => {
+        const step = document.querySelectorAll(".reviews-step")[idx];
+        const rect = step.getBoundingClientRect();
+        window.scrollTo(0, rect.top + window.scrollY + rect.height / 2 - window.innerHeight / 2);
+      }, index);
+      await page.waitForTimeout(500);
+    };
+
+    await scrollToStepCenter(0);
+    await expect.poll(activeIndex).toBe(0);
+    await page.mouse.move(500, 400);
+
+    // One huge wheel tick must advance exactly one slide (to #2, not #3).
+    await page.mouse.wheel(0, 1800);
+    await expect.poll(activeIndex).toBe(1);
+    await page.waitForTimeout(900);
+    expect(await activeIndex()).toBe(1);
+
+    // A rapid burst of wheel events is still one gesture: #2 -> #3 only.
+    await page.evaluate(() => {
+      const target = document.querySelector(".reviews-grid");
+      for (let i = 0; i < 4; i++) {
+        target?.dispatchEvent(
+          new WheelEvent("wheel", { deltaY: 320, bubbles: true, cancelable: true })
+        );
+      }
+    });
+    await expect.poll(activeIndex).toBe(2);
+    await page.waitForTimeout(900);
+    expect(await activeIndex()).toBe(2);
+
+    // Even a tiny upward nudge advances exactly one slide: #3 -> #2 -> #1.
+    await page.mouse.wheel(0, -8);
+    await expect.poll(activeIndex).toBe(1);
+    await page.waitForTimeout(900);
+    expect(await activeIndex()).toBe(1);
+    await page.mouse.wheel(0, -8);
+    await expect.poll(activeIndex).toBe(0);
+    await page.waitForTimeout(900);
+    expect(await activeIndex()).toBe(0);
+
+    // At the last slide a downward wheel leaves the carousel normally.
+    await scrollToStepCenter(2);
+    await expect.poll(activeIndex).toBe(2);
+    const beforeLeave = await page.evaluate(() => window.scrollY);
+    await page.mouse.wheel(0, 900);
+    await expect
+      .poll(() => page.evaluate(() => window.scrollY), { timeout: 3000 })
+      .toBeGreaterThan(beforeLeave + 40);
+
+    expect(errors, "unexpected console errors on /").toEqual([]);
+  });
+
   test("reviews mobile hides the chapter rail and keeps accent-tinted cards", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/");

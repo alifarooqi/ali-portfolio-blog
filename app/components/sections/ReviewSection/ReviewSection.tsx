@@ -227,12 +227,12 @@ const ReviewSection = forwardRef<HTMLDivElement>((_, ref) => {
   }, [count, pickActiveIndex, stageFits]);
 
   const handleSelect = useCallback(
-    (index: number) => {
+    (index: number, withSound = true) => {
       const target = stageFits ? stepRefs.current[index] : cellRefs.current[index];
       if (!target) return;
 
       setActiveIndex(index);
-      playSound("select");
+      if (withSound) playSound("select");
 
       lockUntilRef.current = performance.now() + RAIL_SCROLL_LOCK_MS;
       if (lockTimeoutRef.current !== null) window.clearTimeout(lockTimeoutRef.current);
@@ -246,6 +246,97 @@ const ReviewSection = forwardRef<HTMLDivElement>((_, ref) => {
     },
     [pickActiveIndex, stageFits]
   );
+
+  // Carousel wheel stepping in staged mode: one wheel/trackpad gesture
+  // advances at most one review slide, regardless of delta magnitude or
+  // momentum. At the first/last slide the gesture is left to native scroll so
+  // the reader can still enter/leave the section smoothly.
+  useEffect(() => {
+    if (!stageFits || count < 2) return;
+
+    const MIN_LOCK_MS = 650;
+    const QUIET_MS = 200;
+    const CENTER_EPS = 12;
+    let locked = false;
+    let lockStart = 0;
+    let unlockTimer = 0;
+
+    const scheduleUnlock = () => {
+      window.clearTimeout(unlockTimer);
+      const elapsed = performance.now() - lockStart;
+      const delay = Math.max(QUIET_MS, MIN_LOCK_MS - elapsed);
+      unlockTimer = window.setTimeout(() => {
+        locked = false;
+      }, delay);
+    };
+
+    const swallowWheel = (event: WheelEvent) => {
+      // Lenis checks this flag on its own wheel listener; native preventDefault
+      // alone does not stop its virtual-scroll inertia.
+      (event as WheelEvent & { lenisStopPropagation?: boolean }).lenisStopPropagation = true;
+      event.preventDefault();
+      event.stopPropagation();
+    };
+
+    const onWheel = (event: WheelEvent) => {
+      if (event.ctrlKey) return;
+      if (event.deltaY === 0 || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
+
+      const firstCell = cellRefs.current[0];
+      if (!firstCell) return;
+      const vh = window.innerHeight;
+      const cardRect = firstCell.getBoundingClientRect();
+      const overlap = Math.max(0, Math.min(cardRect.bottom, vh) - Math.max(cardRect.top, 0));
+      // Only take over once a review card is meaningfully on screen;
+      // otherwise let the page scroll normally into/out of the section.
+      if (overlap < Math.min(cardRect.height, vh) * 0.25) return;
+
+      if (locked) {
+        // Swallow the rest of this gesture so Lenis/native momentum cannot
+        // skip additional slides mid-transition.
+        swallowWheel(event);
+        scheduleUnlock();
+        return;
+      }
+
+      const centers = stepRefs.current
+        .map((step) => {
+          if (!step) return null;
+          const rect = step.getBoundingClientRect();
+          return rect.top + window.scrollY + rect.height / 2 - vh / 2;
+        })
+        .filter((center): center is number => center !== null);
+      if (centers.length === 0) return;
+
+      const scrollY = window.scrollY;
+      let targetIndex = -1;
+      if (event.deltaY > 0) {
+        targetIndex = centers.findIndex((center) => center > scrollY + CENTER_EPS);
+      } else {
+        for (let i = centers.length - 1; i >= 0; i--) {
+          if (centers[i] < scrollY - CENTER_EPS) {
+            targetIndex = i;
+            break;
+          }
+        }
+      }
+      // No next/previous slide in this direction: let the page leave the
+      // carousel naturally (e.g. last review → Contact, first → Experience).
+      if (targetIndex < 0) return;
+
+      swallowWheel(event);
+      locked = true;
+      lockStart = performance.now();
+      scheduleUnlock();
+      handleSelect(targetIndex, false);
+    };
+
+    window.addEventListener("wheel", onWheel, { passive: false, capture: true });
+    return () => {
+      window.removeEventListener("wheel", onWheel, { capture: true });
+      window.clearTimeout(unlockTimer);
+    };
+  }, [count, handleSelect, stageFits]);
 
   return (
     <Section
