@@ -233,6 +233,109 @@ test.describe("smoke", () => {
     expect(errors, "unexpected console errors on /").toEqual([]);
   });
 
+  test("reviews spotlight rail tracks the active card and scrolls selection to centre", async ({
+    page,
+  }) => {
+    const errors = await assertNoUnexpectedConsoleErrors(page);
+    await page.goto("/");
+
+    const railDots = page.locator(".reviews-rail__dot");
+    const cells = page.locator(".reviews-grid__cell");
+    const count = await cells.count();
+    expect(count).toBeGreaterThan(1);
+    await expect(railDots).toHaveCount(count);
+    await expect(page.locator(".reviews-rail")).toBeVisible();
+
+    const accents = await page.evaluate(() => {
+      const dots = [...document.querySelectorAll(".reviews-rail__dot")];
+      const cards = [...document.querySelectorAll(".reviews-grid__cell")];
+      return cards.map((cell, index) => ({
+        dot: getComputedStyle(dots[index]).getPropertyValue("--review-accent").trim(),
+        cell: getComputedStyle(cell).getPropertyValue("--review-accent").trim(),
+      }));
+    });
+    for (const pair of accents) expect(pair.dot).toBe(pair.cell);
+    expect(new Set(accents.map((pair) => pair.cell)).size).toBe(accents.length);
+
+    const last = count - 1;
+    await page.evaluate((index) => {
+      const cell = document.querySelectorAll(".reviews-grid__cell")[index];
+      const rect = cell.getBoundingClientRect();
+      window.scrollTo(0, rect.top + window.scrollY + rect.height / 2 - window.innerHeight / 2);
+    }, last);
+    await expect
+      .poll(() =>
+        page.evaluate(
+          (index) =>
+            document.querySelectorAll(".reviews-rail__dot")[index]?.classList.contains("is-active"),
+          last
+        )
+      )
+      .toBe(true);
+    await expect
+      .poll(() =>
+        page.evaluate(
+          (index) =>
+            document.querySelectorAll(".reviews-grid__cell")[index]?.classList.contains("is-active"),
+          last
+        )
+      )
+      .toBe(true);
+
+    // Clicking the first reviewer scrolls that review to the reading line and
+    // activates its accent rail.
+    await railDots.first().click();
+    await expect
+      .poll(
+        () =>
+          page.evaluate(() => {
+            const cell = document.querySelectorAll(".reviews-grid__cell")[0];
+            const rect = cell.getBoundingClientRect();
+            return Math.abs(rect.top + rect.height / 2 - window.innerHeight / 2);
+          }),
+        { timeout: 5000 }
+      )
+      .toBeLessThan(12);
+    await expect
+      .poll(() =>
+        page.evaluate(() =>
+          document.querySelectorAll(".reviews-rail__dot")[0]?.classList.contains("is-active")
+        )
+      )
+      .toBe(true);
+    const activeRailOpacity = await cells
+      .first()
+      .evaluate((el) =>
+        Number(getComputedStyle(el.querySelector(".review-card")!, "::after").opacity)
+      );
+    expect(activeRailOpacity).toBeGreaterThan(0.7);
+
+    expect(errors, "unexpected console errors on /").toEqual([]);
+  });
+
+  test("reviews mobile hides the chapter rail and keeps accent-tinted cards", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/");
+
+    await expect(page.locator(".reviews-rail")).toBeHidden();
+    const info = await page.evaluate(() => {
+      const cells = [...document.querySelectorAll(".reviews-grid__cell")];
+      return {
+        count: cells.length,
+        accents: cells.map((cell) =>
+          getComputedStyle(cell).getPropertyValue("--review-accent").trim()
+        ),
+        overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
+        depthAnimation: getComputedStyle(cells[0]).animationName,
+      };
+    });
+    expect(info.count).toBeGreaterThan(1);
+    expect(new Set(info.accents).size).toBe(info.accents.length);
+    expect(info.overflow).toBe(false);
+    // Desktop-only scroll-depth animation stays off on mobile.
+    expect(info.depthAnimation).toBe("none");
+  });
+
   test("blog index lists posts and links to a post page", async ({ page }) => {
     await page.goto("/blog");
 
@@ -461,6 +564,7 @@ test.describe("prefers-reduced-motion", () => {
         ".experience-timeline__marker",
         ".experience-timeline__stage",
         ".experience-timeline__dot",
+        ".reviews-grid__cell",
       ];
       return selectors.map((selector) => {
         const el = document.querySelector(selector);

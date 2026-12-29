@@ -43,6 +43,16 @@
         align-items: center;
       }
 
+      // Sticky headers wrap the h2 in a column without interactive siblings
+      // inside the heading; reset the h2 to inherit the column's typography.
+      .section-header-title {
+        display: flex;
+        align-items: center;
+        margin: 0;
+        font: inherit;
+        letter-spacing: inherit;
+      }
+
       .section-header-icon {
         padding: 0.625rem;
         padding-left: 0;

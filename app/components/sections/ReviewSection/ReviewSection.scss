@@ -2,7 +2,9 @@
 // so they stay readable whether or not the parent .section is .section-active.
 //
 // Mobile-first: single centered column on every viewport (max-width 760px).
-// Testimonials read best as a vertical narrative, not side-by-side.
+// Testimonials read best as a vertical narrative, not side-by-side. On desktop
+// the section reverses (sticky reviewer rail + heading on the right, cards on
+// the left) and each card inherits its review's accent from the shared wheel.
 .reviews-intro {
   display: flex;
   align-items: center;
@@ -29,6 +31,15 @@
   margin: 0 auto;
 }
 
+.reviews-grid__cell {
+  min-width: 0;
+}
+
+.review-card-lift {
+  transform-origin: right center;
+  transition: transform 0.35s cubic-bezier(0.23, 1, 0.32, 1);
+}
+
 .review-card {
   position: relative;
   display: flex;
@@ -37,16 +48,53 @@
   padding: clamp(1.25rem, 4vw, 1.9rem);
   // Surface (background, border, blur, hover border tint) comes from the
   // shared .glass-card utility; 3D transform context from .tilt-card.
-  transition: box-shadow 0.3s ease;
+  transition:
+    border-color 0.3s ease,
+    box-shadow 0.3s ease,
+    background-color 0.3s ease;
+
+  // Right-edge accent rail (mirrors the Projects/Blog active row rail on the
+  // reversed side of the layout). Opacity/transform only.
+  &::after {
+    content: "";
+    position: absolute;
+    right: 0;
+    top: 50%;
+    width: 2px;
+    height: min(54%, 170px);
+    border-radius: 2px;
+    background: linear-gradient(
+      to bottom,
+      color-mix(in srgb, var(--review-accent, var(--brand-color)) 15%, transparent),
+      var(--review-accent, var(--brand-color)) 45%,
+      color-mix(in srgb, var(--review-accent, var(--brand-color)) 15%, transparent)
+    );
+    opacity: 0;
+    transform: translateY(-50%) scaleY(0.55);
+    transition:
+      opacity 0.35s ease,
+      transform 0.5s cubic-bezier(0.22, 0.61, 0.36, 1);
+    pointer-events: none;
+  }
 
   &:hover {
-    box-shadow: 0 12px 40px rgba(var(--brand-color-rgb), 0.18);
+    border-color: color-mix(
+      in srgb,
+      var(--review-accent, var(--brand-color)) 40%,
+      var(--hairline)
+    );
+    box-shadow: 0 12px 40px
+      color-mix(in srgb, var(--review-accent, var(--brand-color)) 22%, transparent);
   }
 
   &__quote-mark {
     display: inline-block;
     line-height: 0;
-    color: color-mix(in srgb, var(--brand-color) 60%, transparent);
+    color: color-mix(in srgb, var(--review-accent, var(--brand-color)) 62%, transparent);
+    transform-origin: center;
+    transition:
+      color 0.3s ease,
+      transform 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
 
     svg {
       width: 1.8rem;
@@ -96,7 +144,12 @@
   // gradient in both modes (white on deep blue, ink on light blue).
   color: var(--on-brand);
   background: linear-gradient(135deg, var(--brand-color-strong), var(--brand-color-ink));
-  box-shadow: 0 4px 14px rgba(var(--brand-color-rgb), 0.35);
+  box-shadow:
+    0 0 0 2px color-mix(in srgb, var(--review-accent, var(--brand-color)) 45%, transparent),
+    0 4px 14px rgba(var(--brand-color-rgb), 0.35);
+  transition:
+    box-shadow 0.3s ease,
+    transform 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
   user-select: none;
 }
 
@@ -114,6 +167,50 @@
     font-size: 0.8rem;
     color: var(--text-secondary);
   }
+}
+
+// Active review (driven by the IntersectionObserver index): the accent rail,
+// border, soft glow, quote mark and avatar ring all step forward while text
+// stays on normal contrast tokens (no opacity dimming of inactive cards).
+.reviews-grid__cell.is-active {
+  .review-card {
+    border-color: color-mix(
+      in srgb,
+      var(--review-accent, var(--brand-color)) 42%,
+      var(--hairline)
+    );
+    background: color-mix(
+      in srgb,
+      var(--review-accent, var(--brand-color)) 7%,
+      var(--surface-card)
+    );
+    box-shadow:
+      0 16px 40px -28px color-mix(in srgb, var(--review-accent, var(--brand-color)) 65%, transparent),
+      var(--shadow-card);
+
+    &::after {
+      opacity: 1;
+      transform: translateY(-50%) scaleY(1);
+    }
+  }
+
+  .review-card__quote-mark {
+    color: var(--review-accent, var(--brand-color));
+    transform: scale(1.1);
+  }
+
+  .review-avatar {
+    box-shadow:
+      0 0 0 3px var(--review-accent, var(--brand-color)),
+      0 0 18px color-mix(in srgb, var(--review-accent, var(--brand-color)) 55%, transparent),
+      0 4px 14px rgba(var(--brand-color-rgb), 0.35);
+  }
+}
+
+// Sticky reviewer chapter rail: hidden on phone/tablet so mobile keeps its
+// simple stacked cards; revealed only with the desktop sticky header.
+.reviews-rail {
+  display: none;
 }
 
 // Tablet+: widen the reading measure slightly.
@@ -139,5 +236,166 @@
     .review-attribution {
       text-align: right;
     }
+  }
+}
+
+// Desktop scrollytelling tier: sticky header becomes a column (label + rail)
+// and the active card steps slightly toward the left gutter as it crosses the
+// reading line.
+@media (min-width: 1024px) {
+  .review-section.section-wrapper .section.section-sticky-header {
+    .section-header-inner {
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 1.1rem;
+    }
+  }
+
+  .reviews-grid__cell.is-active .review-card-lift {
+    transform: translate3d(-4px, 0, 0);
+  }
+
+  .reviews-rail {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    min-width: 13.5rem;
+    max-width: 16rem;
+    padding: 0.15rem 0;
+
+    &::before {
+      content: "";
+      position: absolute;
+      left: 1.15rem;
+      top: 1.35rem;
+      bottom: 1.35rem;
+      width: 2px;
+      border-radius: 1px;
+      background: linear-gradient(
+        to bottom,
+        transparent,
+        color-mix(in srgb, var(--brand-color) 45%, transparent),
+        transparent
+      );
+      pointer-events: none;
+    }
+  }
+
+  .reviews-rail__dot {
+    appearance: none;
+    position: relative;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    gap: 0.7rem;
+    width: 100%;
+    padding: 0.32rem 0.4rem;
+    border: 0;
+    border-radius: 12px;
+    background: transparent;
+    color: var(--text-secondary);
+    text-align: left;
+    cursor: pointer;
+    transition:
+      background-color 0.25s ease,
+      color 0.25s ease;
+
+    &:hover {
+      background: color-mix(
+        in srgb,
+        var(--review-accent, var(--brand-color)) 7%,
+        transparent
+      );
+
+      .reviews-rail__avatar {
+        border-color: color-mix(
+          in srgb,
+          var(--review-accent, var(--brand-color)) 58%,
+          var(--hairline)
+        );
+      }
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--brand-color);
+      outline-offset: 2px;
+    }
+
+    &.is-active {
+      background: color-mix(
+        in srgb,
+        var(--review-accent, var(--brand-color)) 9%,
+        transparent
+      );
+      color: var(--text-primary);
+
+      .reviews-rail__avatar {
+        transform: scale(1.09);
+        border-color: var(--review-accent, var(--brand-color));
+        background: color-mix(
+          in srgb,
+          var(--review-accent, var(--brand-color)) 22%,
+          var(--surface-card)
+        );
+        color: var(--text-primary);
+        box-shadow:
+          0 0 0 4px color-mix(in srgb, var(--review-accent, var(--brand-color)) 18%, transparent),
+          0 0 16px 1px color-mix(in srgb, var(--review-accent, var(--brand-color)) 45%, transparent);
+      }
+
+      .reviews-rail__name {
+        color: var(--text-primary);
+      }
+    }
+  }
+
+  .reviews-rail__avatar {
+    flex: 0 0 auto;
+    width: 2.3rem;
+    height: 2.3rem;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    border: 2px solid var(--hairline);
+    background: var(--bg-primary);
+    color: var(--text-secondary);
+    font-family: var(--font-bricolage), var(--font-varela-round), sans-serif;
+    font-weight: 700;
+    font-size: 0.7rem;
+    letter-spacing: 0.02em;
+    transition:
+      transform 0.35s cubic-bezier(0.34, 1.56, 0.64, 1),
+      border-color 0.25s ease,
+      background-color 0.25s ease,
+      box-shadow 0.25s ease,
+      color 0.25s ease;
+  }
+
+  .reviews-rail__text {
+    display: flex;
+    flex-direction: column;
+    gap: 0.08rem;
+    min-width: 0;
+  }
+
+  .reviews-rail__name {
+    font-size: 0.8rem;
+    font-weight: 600;
+    line-height: 1.2;
+    color: var(--text-secondary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    transition: color 0.25s ease;
+  }
+
+  .reviews-rail__meta {
+    font-size: 0.68rem;
+    line-height: 1.25;
+    color: var(--text-secondary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 }

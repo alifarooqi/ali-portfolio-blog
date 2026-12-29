@@ -14,6 +14,8 @@ interface SectionProps {
   extraClass?: string;
   /** Wraps the header label in an inner span so a section can make it sticky. */
   stickyHeader?: boolean;
+  /** Optional accessory rendered inside the sticky header block, under the label. */
+  headerAside?: ReactNode;
   children?: ReactNode;
 }
 
@@ -23,7 +25,14 @@ const staggerContainer: Variants = {
 };
 
 const Section = forwardRef<HTMLDivElement, SectionProps>(
-  ({ sectionConfig, extraClass = "", children, isReversed = false, stickyHeader = false }, ref) => {
+  ({
+    sectionConfig,
+    extraClass = "",
+    children,
+    isReversed = false,
+    stickyHeader = false,
+    headerAside,
+  }, ref) => {
     const internalRef = useRef<HTMLDivElement>(null);
     const innerDivRef = useRef<HTMLDivElement>(null);
 
@@ -82,19 +91,22 @@ const Section = forwardRef<HTMLDivElement, SectionProps>(
           }`}
           ref={innerDivRef}
         >
-          <h2 className="section-header">
-            {stickyHeader ? (
-              <span className="section-header-inner">
-                {getIcon(sectionConfig.headerIconKey, "section-header-icon")}
-                {sectionConfig.name}
-              </span>
-            ) : (
-              <>
-                {getIcon(sectionConfig.headerIconKey, "section-header-icon")}
-                {sectionConfig.name}
-              </>
-            )}
-          </h2>
+          {stickyHeader ? (
+            <div className="section-header">
+              <div className="section-header-inner">
+                <h2 className="section-header-title">
+                  {getIcon(sectionConfig.headerIconKey, "section-header-icon")}
+                  {sectionConfig.name}
+                </h2>
+                {headerAside}
+              </div>
+            </div>
+          ) : (
+            <h2 className="section-header">
+              {getIcon(sectionConfig.headerIconKey, "section-header-icon")}
+              {sectionConfig.name}
+            </h2>
+          )}
           <MotionDiv variants={isReversed ? slideInLeft : slideInRight} className="section-content">
             {children}
           </MotionDiv>
