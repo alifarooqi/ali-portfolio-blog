@@ -1,17 +1,12 @@
 "use client";
 
 import { useEffect } from "react";
-import { ACCENT_MAX_CYCLE } from "../components/scene/scenePalette";
+import { ACCENT_MAX_CYCLE, normalizeAccentSlot } from "../components/scene/scenePalette";
 import { setAmbientAccentSlot } from "../components/scene/sceneState";
 
 // Slow enough to stay peripheral while reading; the shader eases between
 // slots (~1.5s), so the background breathes rather than jumps.
 const ACCENT_STEP_MS = 9000;
-
-function normalizeSlot(slot: number): number {
-  if (!Number.isFinite(slot)) return 0;
-  return ((Math.trunc(slot) % ACCENT_MAX_CYCLE) + ACCENT_MAX_CYCLE) % ACCENT_MAX_CYCLE;
-}
 
 interface BlogNebulaAccentProps {
   /** Wheel slot shown on load (the post's persistent hue). */
@@ -29,7 +24,7 @@ interface BlogNebulaAccentProps {
 export default function BlogNebulaAccent({ initialSlot }: BlogNebulaAccentProps) {
   useEffect(() => {
     const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const baseSlot = normalizeSlot(initialSlot);
+    const baseSlot = normalizeAccentSlot(initialSlot);
     let step = 0;
 
     const apply = () => {
