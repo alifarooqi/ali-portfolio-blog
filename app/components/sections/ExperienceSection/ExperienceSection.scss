@@ -25,6 +25,28 @@
     );
   }
 
+  // Scroll-scrubbed progress spine painted over the static ::before rail.
+  // Hidden by default so browsers without `animation-timeline: view()` or
+  // reduced-motion visitors see only the static rail; scroll-effects.scss
+  // activates it inside the progressive-enhancement gate.
+  &__rail-fill {
+    position: absolute;
+    left: 0.45rem;
+    top: 0.5rem;
+    bottom: 0.5rem;
+    width: 2px;
+    border-radius: 1px;
+    background: linear-gradient(
+      to bottom,
+      color-mix(in srgb, var(--brand-color-light) 70%, var(--brand-color)),
+      var(--brand-color),
+      var(--brand-color-ink)
+    );
+    transform-origin: top center;
+    opacity: 0;
+    pointer-events: none;
+  }
+
   &__item {
     position: relative;
     margin-bottom: clamp(1rem, 3vw, 1.5rem);
@@ -34,11 +56,18 @@
     }
   }
 
+  // Dedicated host for the scroll-driven 3D card arrival so it never fights
+  // MotionDiv's transform on __item or TiltCard's cursor tilt on __card.
+  &__stage {
+    min-width: 0;
+  }
+
   // Dot sitting on the rail, aligned with the card title.
   &__dot {
     position: absolute;
     left: -1.65rem;
     top: 1.35rem;
+    z-index: 1;
     width: 0.8rem;
     height: 0.8rem;
     border-radius: 50%;

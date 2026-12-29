@@ -38,6 +38,30 @@ test.describe("smoke", () => {
     await expect(page.locator("section#review h2")).toHaveText("Reviews");
     await expect(page.locator("section#contact h2")).toHaveText("Contact");
 
+    // Experience 3D scroll timeline stays decoupled from MotionDiv + TiltCard,
+    // settles flat with full opacity when scrolled past its entry range, and
+    // keeps the page free of horizontal overflow.
+    const timelineStage = page.locator(".experience-timeline__stage").first();
+    await timelineStage.scrollIntoViewIfNeeded();
+    await page.evaluate(() => {
+      const stage = document.querySelector(".experience-timeline__stage");
+      if (!stage) return;
+      const rect = stage.getBoundingClientRect();
+      window.scrollTo(0, rect.top + window.scrollY - window.innerHeight * 0.35);
+    });
+    await expect(timelineStage).toBeVisible();
+    await expect
+      .poll(() => timelineStage.evaluate((el) => Number(getComputedStyle(el).opacity)))
+      .toBe(1);
+    const railFill = page.locator(".experience-timeline__rail-fill");
+    await expect
+      .poll(() => railFill.evaluate((el) => Number(getComputedStyle(el).opacity)))
+      .toBe(1);
+    const hasHorizontalOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth + 1
+    );
+    expect(hasHorizontalOverflow).toBe(false);
+
     expect(errors, "unexpected console errors on /").toEqual([]);
   });
 
@@ -261,12 +285,29 @@ test.describe("prefers-reduced-motion", () => {
     await page.goto("/");
 
     // The scroll-effect rules are gated behind a no-preference media query, so
-    // section headers must carry no animation at all.
-    const animationName = await page.evaluate(() => {
-      const header = document.querySelector(".section-header");
-      return header ? getComputedStyle(header).animationName : null;
+    // section headers and Experience timeline hosts carry no animation at all.
+    const animations = await page.evaluate(() => {
+      const selectors = [
+        ".section-header",
+        ".experience-timeline__rail-fill",
+        ".experience-timeline__stage",
+        ".experience-timeline__dot",
+      ];
+      return selectors.map((selector) => {
+        const el = document.querySelector(selector);
+        return el ? getComputedStyle(el).animationName : null;
+      });
     });
-    expect([null, "none"]).toContain(animationName);
+    for (const animationName of animations) {
+      expect([null, "none"]).toContain(animationName);
+    }
+
+    // The progress rail stays hidden under reduced motion so only the static
+    // ::before rail renders.
+    const railFillOpacity = await page
+      .locator(".experience-timeline__rail-fill")
+      .evaluate((el) => getComputedStyle(el).opacity);
+    expect(railFillOpacity).toBe("0");
 
     // Navigation still works.
     await page.locator('.intro__actions a[href="/blog"]').click();

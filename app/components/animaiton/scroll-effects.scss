@@ -36,6 +36,39 @@
   }
 }
 
+@keyframes timeline-rail-fill {
+  from {
+    transform: scaleY(0);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+
+// Shallow opacity floor (55%) keeps copy legible mid-scroll while the card
+// tilts forward in 3D space and settles completely flat before reading.
+@keyframes timeline-card-tilt {
+  from {
+    opacity: 0.55;
+    transform: perspective(900px) translate3d(0, 20px, -24px) rotateX(10deg);
+  }
+  to {
+    opacity: 1;
+    transform: perspective(900px) translate3d(0, 0, 0) rotateX(0deg);
+  }
+}
+
+@keyframes timeline-dot-pop {
+  from {
+    opacity: 0.45;
+    transform: scale(0.8);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
 @media (prefers-reduced-motion: no-preference) {
   @supports (animation-timeline: view()) {
     // --- Home: section headers ------------------------------------------
@@ -58,6 +91,31 @@
       animation: scroll-recede linear both;
       animation-timeline: scroll(root block);
       animation-range: 0 60vh;
+    }
+
+    // --- Home: experience 3D scroll timeline ------------------------------
+    // Scoped to dedicated child hosts (`__rail-fill`, `__stage`, `__dot`) so
+    // MotionDiv's entrance on `__item` and TiltCard's cursor tilt on `__card`
+    // stay completely decoupled. `.experience-timeline` raises specificity
+    // above the component stylesheet (which loads after layout.tsx).
+    .experience-timeline .experience-timeline__rail-fill {
+      opacity: 1;
+      animation: timeline-rail-fill linear both;
+      animation-timeline: view();
+      animation-range: entry 10% cover 65%;
+    }
+
+    .experience-timeline .experience-timeline__stage {
+      transform-origin: center bottom;
+      animation: timeline-card-tilt linear both;
+      animation-timeline: view();
+      animation-range: entry 0% cover 38%;
+    }
+
+    .experience-timeline .experience-timeline__dot {
+      animation: timeline-dot-pop linear both;
+      animation-timeline: view();
+      animation-range: entry 0% cover 32%;
     }
 
     // --- Blog index: stacked cards rise in; desktop scrolly rows stay put ---
@@ -115,6 +173,9 @@
   .top-section .signature,
   .top-section .intro,
   .top-section .social,
+  .experience-timeline__rail-fill,
+  .experience-timeline__stage,
+  .experience-timeline__dot,
   .blog-row,
   .blog-post-section .title,
   .blog-post-section .about-writer {
