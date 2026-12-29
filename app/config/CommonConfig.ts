@@ -130,7 +130,7 @@ const CommonConfig: CommonConfigType = {
   ogImageAlt: "Ali Portfolio Preview",
   ogFallbackTitle: "Ali Farooqi | Software Engineer | China & Greater Bay Area",
   ogFallbackSubtitle: "Cloud · IoT · Infrastructure",
-  siteUrlFallback: "https://alifarooqi.vercel.app",
+  siteUrlFallback: "https://alifarooqi.dev",
 
   social: [
     {

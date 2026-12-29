@@ -1,0 +1,28 @@
+{
+  "redirects": [
+    {
+      "source": "/",
+      "has": [{ "type": "host", "value": "alifarooqi.vercel.app" }],
+      "destination": "https://alifarooqi.dev/",
+      "statusCode": 301
+    },
+    {
+      "source": "/:path*",
+      "has": [{ "type": "host", "value": "alifarooqi.vercel.app" }],
+      "destination": "https://alifarooqi.dev/:path*",
+      "statusCode": 301
+    },
+    {
+      "source": "/",
+      "has": [{ "type": "host", "value": "www.alifarooqi.dev" }],
+      "destination": "https://alifarooqi.dev/",
+      "statusCode": 301
+    },
+    {
+      "source": "/:path*",
+      "has": [{ "type": "host", "value": "www.alifarooqi.dev" }],
+      "destination": "https://alifarooqi.dev/:path*",
+      "statusCode": 301
+    }
+  ]
+}
