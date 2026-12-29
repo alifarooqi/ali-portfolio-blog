@@ -12,6 +12,8 @@ interface SectionProps {
   sectionConfig: SectionConfigType;
   isReversed?: boolean; // Optional prop to reverse the section layout
   extraClass?: string;
+  /** Wraps the header label in an inner span so a section can make it sticky. */
+  stickyHeader?: boolean;
   children?: ReactNode;
 }
 
@@ -21,7 +23,7 @@ const staggerContainer: Variants = {
 };
 
 const Section = forwardRef<HTMLDivElement, SectionProps>(
-  ({ sectionConfig, extraClass = "", children, isReversed = false }, ref) => {
+  ({ sectionConfig, extraClass = "", children, isReversed = false, stickyHeader = false }, ref) => {
     const internalRef = useRef<HTMLDivElement>(null);
     const innerDivRef = useRef<HTMLDivElement>(null);
 
@@ -76,8 +78,17 @@ const Section = forwardRef<HTMLDivElement, SectionProps>(
       >
         <div className={`section${isReversed ? " section-reverse" : ""}`} ref={innerDivRef}>
           <h2 className="section-header">
-            {getIcon(sectionConfig.headerIconKey, "section-header-icon")}
-            {sectionConfig.name}
+            {stickyHeader ? (
+              <span className="section-header-inner">
+                {getIcon(sectionConfig.headerIconKey, "section-header-icon")}
+                {sectionConfig.name}
+              </span>
+            ) : (
+              <>
+                {getIcon(sectionConfig.headerIconKey, "section-header-icon")}
+                {sectionConfig.name}
+              </>
+            )}
           </h2>
           <MotionDiv variants={isReversed ? slideInLeft : slideInRight} className="section-content">
             {children}

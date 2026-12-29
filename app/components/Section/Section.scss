@@ -38,6 +38,11 @@
       display: flex;
       align-items: center;
 
+      .section-header-inner {
+        display: inline-flex;
+        align-items: center;
+      }
+
       .section-header-icon {
         padding: 0.625rem;
         padding-left: 0;

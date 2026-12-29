@@ -112,6 +112,70 @@ test.describe("smoke", () => {
     expect(errors, "unexpected console errors on /").toEqual([]);
   });
 
+  test("experience header sticks while timeline scrolls, using the shared accent sequence", async ({
+    page,
+  }) => {
+    const errors = await assertNoUnexpectedConsoleErrors(page);
+    await page.goto("/");
+
+    const accents = await page.evaluate(() => {
+      const read = (selector: string, variable: string) =>
+        [...document.querySelectorAll(selector)].map((el) =>
+          getComputedStyle(el).getPropertyValue(variable).trim()
+        );
+      return {
+        experience: read(".experience-timeline__item", "--entry-accent"),
+        projects: read(".project-row", "--project-accent"),
+      };
+    });
+    expect(accents.experience.length).toBeGreaterThan(1);
+    expect(accents.projects.length).toBeGreaterThan(1);
+    expect(new Set(accents.experience).size).toBe(accents.experience.length);
+    expect(new Set(accents.projects).size).toBe(accents.projects.length);
+    // Both sections start on the same wheel slot as the brand blue in Blogs.
+    expect(accents.experience[0]).toBe(accents.projects[0]);
+
+    const geometry = await page.evaluate(() => {
+      const section = document.querySelector(".experience-section");
+      if (!section) return null;
+      const rect = section.getBoundingClientRect();
+      return {
+        top: rect.top + window.scrollY,
+        bottom: rect.bottom + window.scrollY,
+        viewport: window.innerHeight,
+      };
+    });
+    expect(geometry).not.toBeNull();
+    if (!geometry) return;
+
+    const measureCenter = () =>
+      page.evaluate(() => {
+        const inner = document.querySelector(".experience-section .section-header-inner");
+        if (!inner) return null;
+        const rect = inner.getBoundingClientRect();
+        return rect.top + rect.height / 2;
+      });
+
+    const firstScroll = geometry.top + 160;
+    const secondScroll = Math.min(firstScroll + 200, geometry.bottom - 220);
+    await page.evaluate((y) => window.scrollTo(0, y), firstScroll);
+    await expect.poll(measureCenter).not.toBeNull();
+    const firstCenter = await measureCenter();
+    await page.evaluate((y) => window.scrollTo(0, y), secondScroll);
+    const secondCenter = await measureCenter();
+
+    expect(firstCenter).not.toBeNull();
+    expect(secondCenter).not.toBeNull();
+    if (firstCenter === null || secondCenter === null) return;
+    // Header label stays near the viewport midpoint while the right column
+    // scrolls (the active section lift shifts it up by 5px).
+    expect(Math.abs(firstCenter - geometry.viewport * 0.5)).toBeLessThan(16);
+    expect(Math.abs(secondCenter - geometry.viewport * 0.5)).toBeLessThan(16);
+    expect(Math.abs(secondCenter - firstCenter)).toBeLessThan(1.5);
+
+    expect(errors, "unexpected console errors on /").toEqual([]);
+  });
+
   test("blog index lists posts and links to a post page", async ({ page }) => {
     await page.goto("/blog");
 

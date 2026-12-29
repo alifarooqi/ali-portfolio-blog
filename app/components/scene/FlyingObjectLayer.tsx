@@ -3,19 +3,8 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import type * as ThreeTypes from "three";
 import { clamp, computeFlight, type FlightPhase } from "./flyPath";
-import {
-  SCENE_PALETTE,
-  hexToRgb,
-  projectAccentHex,
-  type Rgb,
-  type ScenePalette,
-} from "./scenePalette";
-import {
-  getActiveProjectIndex,
-  getProjectCount,
-  resetSceneVisual,
-  sceneVisual,
-} from "./sceneState";
+import { accentHex, SCENE_PALETTE, hexToRgb, type Rgb, type ScenePalette } from "./scenePalette";
+import { getActiveProjectIndex, resetSceneVisual, sceneVisual } from "./sceneState";
 import "./FlyingObjectLayer.scss";
 
 /**
@@ -338,9 +327,8 @@ export default function FlyingObjectLayer() {
         isDark ? SCENE_PALETTE.dark : SCENE_PALETTE.light;
       const initialTheme = document.documentElement.classList.contains("dark") ? "dark" : "light";
       let palette = paletteFor(initialTheme === "dark");
-      // Project accents are generated at runtime from the project count, so
-      // any list length gets its own evenly spaced hue progression.
-      const initialAccent = projectAccentHex(initialTheme, 0, 1);
+      // Shared accent wheel: project 0 sits on the brand blue.
+      const initialAccent = accentHex(initialTheme, 0);
       const accentRgb: Rgb = hexToRgb(initialAccent);
 
       const currentAccent = new THREE.Color(initialAccent);
@@ -726,16 +714,12 @@ export default function FlyingObjectLayer() {
         // Project accents/poses only apply while the object is docked at the
         // Projects stage (and as it exits). Hero/travel always use accent 0,
         // so scrolling back up from a later project never leaves a stray
-        // accent parked in the hero. Hues are generated at runtime from the
-        // live project count and loop after the full cycle.
+        // accent parked in the hero. Index maps onto the shared 12-slot wheel,
+        // matching the DOM accent on the active project row/stage.
         const accentIndex = flight.phase === "hero" || flight.phase === "travel" ? 0 : activeIndex;
-        const accentHex = projectAccentHex(
-          isDark ? "dark" : "light",
-          accentIndex,
-          getProjectCount()
-        );
-        targetAccent.set(accentHex);
-        const targetRgb = hexToRgb(accentHex);
+        const accentHexValue = accentHex(isDark ? "dark" : "light", accentIndex);
+        targetAccent.set(accentHexValue);
+        const targetRgb = hexToRgb(accentHexValue);
 
         // Smoothing: appear fade, pointer parallax, accent + per-project pose.
         const smooth = 1 - Math.exp(-dt * 3.5);

@@ -72,12 +72,11 @@
     position: absolute;
     inset: 0;
     border-radius: 1px;
-    // Symmetric so consecutive segments meet on the same color at each dot.
     background: linear-gradient(
       to bottom,
-      var(--brand-color-light),
-      var(--brand-color) 50%,
-      var(--brand-color-light)
+      color-mix(in srgb, var(--entry-accent, var(--brand-color)) 72%, var(--brand-color-light)),
+      var(--entry-accent, var(--brand-color)) 50%,
+      color-mix(in srgb, var(--entry-accent, var(--brand-color)) 72%, var(--brand-color-light))
     );
     transform-origin: top center;
     opacity: 0;
@@ -102,10 +101,10 @@
       height: 0.75rem;
       margin: -0.375rem 0 0 -0.375rem;
       border-radius: 50%;
-      background: var(--brand-color-light);
+      background: var(--entry-accent, var(--brand-color));
       box-shadow:
-        0 0 0 4px color-mix(in srgb, var(--brand-color) 18%, transparent),
-        0 0 14px 2px color-mix(in srgb, var(--brand-color-light) 65%, transparent);
+        0 0 0 4px color-mix(in srgb, var(--entry-accent, var(--brand-color)) 18%, transparent),
+        0 0 14px 2px color-mix(in srgb, var(--entry-accent, var(--brand-color)) 65%, transparent);
     }
   }
 
@@ -128,8 +127,8 @@
     margin-left: -0.4rem;
     border-radius: 50%;
     background: var(--bg-primary);
-    border: 2px solid var(--brand-color);
-    box-shadow: 0 0 0 4px rgba(var(--brand-color-rgb), 0.15);
+    border: 2px solid var(--entry-accent, var(--brand-color));
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--entry-accent, var(--brand-color)) 15%, transparent);
 
     &--lead {
       top: 0;
@@ -152,7 +151,7 @@
     // Brand-filled core that stays lit once the playhead has passed.
     &::before {
       inset: 1px;
-      background: var(--brand-color);
+      background: var(--entry-accent, var(--brand-color));
       opacity: 0;
       transform: scale(0.5);
     }
@@ -160,7 +159,7 @@
     // Expanding pulse ring fired when the playhead lands.
     &::after {
       inset: -2px;
-      border: 2px solid var(--brand-color-light);
+      border: 2px solid var(--entry-accent, var(--brand-color));
       opacity: 0;
     }
   }
@@ -172,7 +171,8 @@
     transition: box-shadow 0.3s ease;
 
     &:hover {
-      box-shadow: 0 12px 40px rgba(var(--brand-color-rgb), 0.18);
+      box-shadow: 0 12px 40px
+        color-mix(in srgb, var(--entry-accent, var(--brand-color)) 22%, transparent);
     }
   }
 
@@ -222,6 +222,36 @@
       width: 0.95rem;
       height: 0.95rem;
       color: var(--brand-color);
+    }
+  }
+}
+
+// Desktop scrollytelling: keep the left header column pinned near the
+// viewport centre while only the timeline column scrolls past. The h2 stays
+// the full-height column with its divider; the inner span is what sticks.
+// Below 1024px — including all phone/tablet layouts — the header flows above
+// the cards as before so mobile scrolling stays simple and native.
+@media screen and (min-width: 1024px) {
+  .experience-section.section-wrapper {
+    .section .section-header {
+      align-items: flex-start;
+
+      .section-header-inner {
+        position: sticky;
+        top: 50svh;
+        translate: 0 -50%;
+      }
+    }
+  }
+}
+
+// Mid-desktop (1024–1279px): the fixed radial Menu button sits in the left
+// gutter; extra inline padding keeps the sticky header clear of it, mirroring
+// the Projects section's mid-desktop padding.
+@media screen and (min-width: 1024px) and (max-width: 1279px) {
+  .experience-section.section-wrapper {
+    .section {
+      padding-inline: 6rem;
     }
   }
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { computeFlight, easeInOutCubic, getFlightWindows, type FlightInput } from "./flyPath";
-import { ACCENT_MAX_CYCLE, hexToRgb, projectAccentHex } from "./scenePalette";
+import { ACCENT_MAX_CYCLE, accentHex, hexToRgb, normalizeAccentSlot } from "./scenePalette";
 
 const baseInput: FlightInput = {
   scrollY: 0,
@@ -121,27 +121,28 @@ describe("scene palette helpers", () => {
     expect(hexToRgb("#fff")).toEqual([1, 1, 1]);
   });
 
-  it("generates a distinct accent per project at runtime and loops after the wheel", () => {
+  it("walks one shared accent sequence and loops after the 12-slot wheel", () => {
     for (const theme of ["light", "dark"] as const) {
-      const count = 9;
-      const accents = Array.from({ length: count }, (_, index) =>
-        projectAccentHex(theme, index, count)
+      const accents = Array.from({ length: ACCENT_MAX_CYCLE }, (_, slot) =>
+        accentHex(theme, slot)
       );
       for (const accent of accents) {
         expect(accent).toMatch(/^#[0-9a-f]{6}$/i);
       }
-      expect(new Set(accents).size).toBe(count);
-      // Index 0 stays on brand blue regardless of list length.
-      expect(projectAccentHex(theme, 0, count)).toBe(projectAccentHex(theme, 0, 1));
-      // Deterministic for the same index + count.
-      expect(projectAccentHex(theme, 4, count)).toBe(accents[4]);
-      // Long lists wrap the hue wheel instead of running out of accents.
-      expect(projectAccentHex(theme, ACCENT_MAX_CYCLE, 20)).toBe(projectAccentHex(theme, 0, 20));
+      expect(new Set(accents).size).toBe(ACCENT_MAX_CYCLE);
+      // Deterministic for the same slot, and slot 0 is the brand-blue base.
+      expect(accentHex(theme, 4)).toBe(accents[4]);
+      expect(accentHex(theme, 0)).toBe(accents[0]);
+      // Long lists / hashes wrap around the same wheel.
+      expect(accentHex(theme, ACCENT_MAX_CYCLE)).toBe(accents[0]);
+      expect(accentHex(theme, ACCENT_MAX_CYCLE + 3)).toBe(accents[3]);
+      expect(accentHex(theme, -1)).toBe(accents[ACCENT_MAX_CYCLE - 1]);
+      expect(normalizeAccentSlot(ACCENT_MAX_CYCLE + 5)).toBe(5);
     }
-    // Different counts redistribute the hues around the wheel.
-    expect(projectAccentHex("dark", 1, 3)).not.toBe(projectAccentHex("dark", 1, 9));
     // Theme-specific lightness/chroma keep accents legible on paper vs dark.
-    expect(projectAccentHex("light", 2, 9)).not.toBe(projectAccentHex("dark", 2, 9));
+    expect(accentHex("light", 2)).not.toBe(accentHex("dark", 2));
+    // The sequence is ordered, not hash-scattered: adjacent slots differ.
+    expect(accentHex("light", 0)).not.toBe(accentHex("light", 1));
   });
 });
 

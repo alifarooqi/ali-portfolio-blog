@@ -63,14 +63,14 @@
     background:
       radial-gradient(
         120% 90% at 22% 16%,
-        color-mix(in srgb, var(--brand-color) 20%, transparent),
+        color-mix(in srgb, var(--project-accent, var(--brand-color)) 20%, transparent),
         transparent 62%
       ),
       linear-gradient(
         155deg,
-        color-mix(in srgb, var(--brand-color) 8%, var(--bg-secondary)),
+        color-mix(in srgb, var(--project-accent, var(--brand-color)) 8%, var(--bg-secondary)),
         var(--bg-secondary) 55%,
-        color-mix(in srgb, var(--brand-color-light) 14%, var(--bg-secondary))
+        color-mix(in srgb, var(--project-accent, var(--brand-color)) 14%, var(--bg-secondary))
       );
   }
 
@@ -128,9 +128,9 @@
     flex-shrink: 0;
     width: 1.4em;
     height: 1.4em;
-    border: 1px solid color-mix(in srgb, var(--brand-color) 26%, transparent);
+    border: 1px solid color-mix(in srgb, var(--project-accent, var(--brand-color)) 26%, transparent);
     border-radius: 0.45em;
-    background: color-mix(in srgb, var(--brand-color) 10%, transparent);
+    background: color-mix(in srgb, var(--project-accent, var(--brand-color)) 10%, transparent);
     color: var(--brand-color-ink);
     font-size: 1em;
     transition:
@@ -154,7 +154,7 @@
 
     svg {
       font-size: 0.95rem;
-      color: var(--brand-color-ink);
+      color: var(--project-accent, var(--brand-color));
     }
   }
 
@@ -209,14 +209,14 @@
     background:
       radial-gradient(
         120% 90% at 22% 16%,
-        color-mix(in srgb, var(--brand-color) 20%, transparent),
+        color-mix(in srgb, var(--project-accent, var(--brand-color)) 20%, transparent),
         transparent 62%
       ),
       linear-gradient(
         155deg,
-        color-mix(in srgb, var(--brand-color) 8%, var(--bg-secondary)),
+        color-mix(in srgb, var(--project-accent, var(--brand-color)) 8%, var(--bg-secondary)),
         var(--bg-secondary) 55%,
-        color-mix(in srgb, var(--brand-color-light) 14%, var(--bg-secondary))
+        color-mix(in srgb, var(--project-accent, var(--brand-color)) 14%, var(--bg-secondary))
       );
   }
 
@@ -348,11 +348,11 @@
   }
 
   .project-stage__dot:hover .project-stage__dot-bar {
-    background: var(--text-secondary);
+    background: color-mix(in srgb, var(--project-accent, var(--brand-color)) 55%, var(--text-secondary));
   }
 
   .project-stage__dot.is-active .project-stage__dot-bar {
-    background: var(--brand-color);
+    background: var(--project-accent, var(--brand-color));
     transform: scaleY(1.5);
   }
 }
@@ -431,7 +431,7 @@
     .project-stage__frame {
       box-shadow:
         var(--shadow-card),
-        0 0 60px -30px color-mix(in srgb, var(--brand-color) 45%, transparent);
+        0 0 60px -30px color-mix(in srgb, var(--project-accent, var(--brand-color)) 45%, transparent);
     }
 
     // ---- scrolling steps ----
@@ -474,9 +474,9 @@
         border-radius: 2px;
         background: linear-gradient(
           to bottom,
-          color-mix(in srgb, var(--brand-color) 15%, transparent),
-          var(--brand-color) 45%,
-          color-mix(in srgb, var(--brand-color) 15%, transparent)
+          color-mix(in srgb, var(--project-accent, var(--brand-color)) 15%, transparent),
+          var(--project-accent, var(--brand-color)) 45%,
+          color-mix(in srgb, var(--project-accent, var(--brand-color)) 15%, transparent)
         );
         opacity: 0;
         transform: translateY(-50%) scaleY(0.55);
@@ -535,18 +535,14 @@
       }
 
       .project-row__icon {
-        border-color: color-mix(in srgb, var(--brand-color) 58%, transparent);
-        background: color-mix(in srgb, var(--brand-color) 16%, transparent);
+        border-color: color-mix(in srgb, var(--project-accent, var(--brand-color)) 58%, transparent);
+        background: color-mix(in srgb, var(--project-accent, var(--brand-color)) 16%, transparent);
       }
     }
 
     // Non-active rows stay fully readable (no opacity dimming that could drop
-    // body copy below AA); the active state only adds the brand rail/number/
-    // icon emphasis and drives the stage + WebGL accent.
-    .project-row:not(.is-active) .project-row__icon {
-      border-color: var(--hairline);
-      background: transparent;
-    }
+    // body copy below AA); each row keeps its own subtle accent tint on its
+    // icon while the active state strengthens it and lights the rail.
   }
 }
 
