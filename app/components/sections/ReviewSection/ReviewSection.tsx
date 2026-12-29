@@ -25,7 +25,9 @@ import "./ReviewSection.scss";
 
 const reviewSectionConfig = SectionConfig.find((section) => section.key === "review")!;
 
-const ACTIVE_BAND = "-45% 0px -45% 0px";
+// A zero-height root band at the viewport midpoint: a review becomes active
+// the moment the reading line enters its card, regardless of card length.
+const ACTIVE_MARGIN = "-50% 0px -50% 0px";
 const RAIL_SCROLL_LOCK_MS = 1000;
 
 type AccentTheme = "light" | "dark";
@@ -135,24 +137,30 @@ const ReviewSection = forwardRef<HTMLDivElement>((_, ref) => {
     []
   );
 
-  // The review card that owns the viewport reading line (nearest card centre).
+  // The review card that contains the viewport reading line. Using
+  // containment (not nearest-centre) keeps short cards and the first/last
+  // cards highlighted for their whole travel, even though the reviews have
+  // very different heights. In a gap between cards, keep the previous state.
   const pickActiveIndex = useCallback((): number | null => {
     const readingLine = window.innerHeight * 0.5;
-    let bestIndex: number | null = null;
-    let bestDistance = Infinity;
+    const cells = cellRefs.current;
+    let containing: number | null = null;
 
-    cellRefs.current.forEach((cell, index) => {
+    cells.forEach((cell, index) => {
       if (!cell) return;
       const rect = cell.getBoundingClientRect();
-      if (rect.bottom <= 0 || rect.top >= window.innerHeight) return;
-      const distance = Math.abs(rect.top + rect.height / 2 - readingLine);
-      if (distance < bestDistance) {
-        bestDistance = distance;
-        bestIndex = index;
-      }
+      if (rect.top <= readingLine && rect.bottom > readingLine) containing = index;
     });
+    if (containing !== null) return containing;
 
-    return bestIndex;
+    // Clamp at the section edges so scrolling up/down past the first or last
+    // card keeps that edge review highlighted instead of waiting until its
+    // centre reaches the reading line.
+    const firstCell = cells[0];
+    const lastCell = cells[cells.length - 1];
+    if (firstCell && readingLine < firstCell.getBoundingClientRect().top) return 0;
+    if (lastCell && readingLine >= lastCell.getBoundingClientRect().bottom) return cells.length - 1;
+    return null;
   }, []);
 
   useEffect(() => {
@@ -167,7 +175,7 @@ const ReviewSection = forwardRef<HTMLDivElement>((_, ref) => {
     };
 
     const observer = new IntersectionObserver(updateFromLayout, {
-      rootMargin: ACTIVE_BAND,
+      rootMargin: ACTIVE_MARGIN,
       threshold: 0,
     });
     cells.forEach((cell) => observer.observe(cell));
@@ -226,16 +234,21 @@ const ReviewSection = forwardRef<HTMLDivElement>((_, ref) => {
                 cellRefs.current[i] = node;
               }}
               id={`review-${i + 1}`}
-              className={clsx("reviews-grid__cell", isActive && "is-active")}
+              className={clsx(
+                "reviews-grid__cell",
+                isActive ? "is-active" : i < activeIndex ? "is-past" : "is-upcoming"
+              )}
               data-review-index={i}
               data-accent-slot={normalizeAccentSlot(i)}
               style={accentStyle(accentHex(theme, i))}
             >
-              <MotionDiv variants={zoomIn} delay={i * 0.12}>
-                <div className="review-card-lift">
-                  <ReviewCard review={review} />
-                </div>
-              </MotionDiv>
+              <div className="review-card-reveal">
+                <MotionDiv variants={zoomIn} delay={i * 0.12}>
+                  <div className="review-card-lift">
+                    <ReviewCard review={review} />
+                  </div>
+                </MotionDiv>
+              </div>
             </div>
           );
         })}

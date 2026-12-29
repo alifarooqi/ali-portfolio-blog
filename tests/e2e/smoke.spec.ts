@@ -246,6 +246,16 @@ test.describe("smoke", () => {
     await expect(railDots).toHaveCount(count);
     await expect(page.locator(".reviews-rail")).toBeVisible();
 
+    // Only the active review is visible at a time; initially that is the first.
+    const initialVisibility = await page.evaluate(() => {
+      const cells = [...document.querySelectorAll(".reviews-grid__cell")];
+      return {
+        active: cells.findIndex((cell) => cell.classList.contains("is-active")),
+        visible: cells.filter((cell) => Number(getComputedStyle(cell).opacity) > 0.5).length,
+      };
+    });
+    expect(initialVisibility).toEqual({ active: 0, visible: 1 });
+
     const accents = await page.evaluate(() => {
       const dots = [...document.querySelectorAll(".reviews-rail__dot")];
       const cards = [...document.querySelectorAll(".reviews-grid__cell")];
@@ -281,6 +291,48 @@ test.describe("smoke", () => {
         )
       )
       .toBe(true);
+
+    // Edge reviews highlight as soon as the reading line enters their card,
+    // not only once their centre is close — even for the longest/shortest
+    // cards. Check the last card near its top edge and the first near its
+    // bottom edge (scrolling upward).
+    const cardBounds = await page.evaluate(() =>
+      [...document.querySelectorAll(".reviews-grid__cell")].map((cell) => {
+        const rect = cell.getBoundingClientRect();
+        return { top: rect.top + window.scrollY, bottom: rect.bottom + window.scrollY };
+      })
+    );
+    await page.evaluate((bounds) => {
+      const line = window.innerHeight * 0.5;
+      window.scrollTo(0, bounds.top + 6 - line);
+    }, cardBounds[last]);
+    await expect
+      .poll(() =>
+        page.evaluate((index) =>
+          document
+            .querySelectorAll(".reviews-grid__cell")[index]
+            ?.classList.contains("is-active"),
+          last
+        )
+      )
+      .toBe(true);
+
+    await page.evaluate((bounds) => {
+      const line = window.innerHeight * 0.5;
+      window.scrollTo(0, bounds.bottom - 6 - line);
+    }, cardBounds[0]);
+    await expect
+      .poll(() =>
+        page.evaluate(() => ({
+          active: document
+            .querySelectorAll(".reviews-grid__cell")[0]
+            ?.classList.contains("is-active"),
+          visible: [...document.querySelectorAll(".reviews-grid__cell")].filter(
+            (cell) => Number(getComputedStyle(cell).opacity) > 0.5
+          ).length,
+        }))
+      )
+      .toEqual({ active: true, visible: 1 });
 
     // Clicking the first reviewer scrolls that review to the reading line and
     // activates its accent rail.
@@ -325,6 +377,7 @@ test.describe("smoke", () => {
         accents: cells.map((cell) =>
           getComputedStyle(cell).getPropertyValue("--review-accent").trim()
         ),
+        opacity: cells.map((cell) => Number(getComputedStyle(cell).opacity)),
         overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
         depthAnimation: getComputedStyle(cells[0]).animationName,
       };
@@ -332,7 +385,10 @@ test.describe("smoke", () => {
     expect(info.count).toBeGreaterThan(1);
     expect(new Set(info.accents).size).toBe(info.accents.length);
     expect(info.overflow).toBe(false);
-    // Desktop-only scroll-depth animation stays off on mobile.
+    // Only the first review is visible on mobile too.
+    expect(info.opacity[0]).toBe(1);
+    expect(info.opacity.slice(1).every((value) => value === 0)).toBe(true);
+    // No desktop scroll-depth animation on mobile.
     expect(info.depthAnimation).toBe("none");
   });
 

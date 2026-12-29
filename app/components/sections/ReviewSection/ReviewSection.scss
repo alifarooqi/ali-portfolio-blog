@@ -31,8 +31,39 @@
   margin: 0 auto;
 }
 
+// Only the active review is visible. Inactive cards keep their layout space
+// (so the page height never jumps and every card's own height sets how long
+// it stays active) but are faded/slid out; past cards jump out upward and
+// upcoming cards wait below until the reading line reaches them.
 .reviews-grid__cell {
   min-width: 0;
+  opacity: 0;
+  pointer-events: none;
+  user-select: none;
+  transition: opacity 0.32s ease;
+
+  &.is-active {
+    opacity: 1;
+    pointer-events: auto;
+    user-select: auto;
+  }
+}
+
+.review-card-reveal {
+  transform: translate3d(0, 34px, 0) scale(0.96);
+  transition: transform 0.5s cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+
+.reviews-grid__cell.is-past .review-card-reveal {
+  transform: translate3d(0, -34px, 0) scale(0.96);
+}
+
+.reviews-grid__cell.is-upcoming .review-card-reveal {
+  transform: translate3d(0, 34px, 0) scale(0.96);
+}
+
+.reviews-grid__cell.is-active .review-card-reveal {
+  transform: translate3d(0, 0, 0) scale(1);
 }
 
 .review-card-lift {

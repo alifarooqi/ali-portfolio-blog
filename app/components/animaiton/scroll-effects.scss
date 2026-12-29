@@ -137,23 +137,6 @@
   }
 }
 
-// Reviews arrive from deeper Z with a slight outward yaw and settle flat
-// before the quote reaches the reading line. Opacity floor keeps copy legible
-// while it travels; only transform/opacity animate.
-@keyframes review-card-depth {
-  from {
-    opacity: 0.5;
-    transform: perspective(1100px) translate3d(20px, 26px, -44px) rotateY(-7deg) scale(0.97);
-  }
-  60% {
-    opacity: 1;
-  }
-  to {
-    opacity: 1;
-    transform: perspective(1100px) translate3d(0, 0, 0) rotateY(0deg) scale(1);
-  }
-}
-
 // Card arrives deeper in Z with a stronger tilt, then settles flat well
 // before the copy reaches the reading line; 40% opacity floor keeps text
 // legible while it travels.
@@ -261,20 +244,6 @@
       animation: timeline-card-tilt linear both;
       animation-timeline: view();
       animation-range: entry 0% cover 42%;
-    }
-
-    // --- Home: reviews 3D depth -------------------------------------------
-    // Desktop only; each testimonial card settles flat before its quote
-    // reaches the reading line, leaving the active-state accent/lift to mark
-    // the current reviewer. Scoped to the cell wrapper so MotionDiv's zoomIn
-    // entrance and TiltCard's cursor tilt stay decoupled.
-    @media screen and (min-width: 1024px) {
-      .review-section .reviews-grid__cell {
-        transform-origin: center right;
-        animation: review-card-depth linear both;
-        animation-timeline: view();
-        animation-range: entry 0% cover 34%;
-      }
     }
 
     // --- Blog index: stacked cards rise in; desktop scrolly rows stay put ---
