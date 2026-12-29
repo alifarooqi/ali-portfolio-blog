@@ -260,6 +260,49 @@ const HALO_FRAGMENT = /* glsl */ `
   }
 `;
 
+// Magic poof particles: soft expanding smoke puffs and additive sparkles.
+// Each burst is a unit-direction point cloud expanded in the vertex shader
+// by a single `uProgress` uniform, so triggering is cheap and continuous.
+const PUFF_VERTEX = /* glsl */ `
+  attribute float aSeed;
+  uniform float uProgress;
+  uniform float uPointSize;
+  uniform float uSpread;
+  varying float vFade;
+
+  void main() {
+    float p = clamp(uProgress, 0.0, 1.0);
+    float grow = 1.0 - pow(1.0 - p, 2.2);
+    vec3 dir = normalize(position + vec3(0.0, 0.0001, 0.0));
+    float radius = (0.35 + 0.65 * aSeed) * uSpread * grow;
+    vec3 pos = dir * radius;
+    pos.y += grow * uSpread * (0.2 + 0.3 * aSeed);
+    vec4 mv = modelViewMatrix * vec4(pos, 1.0);
+    gl_PointSize = uPointSize * (0.4 + 0.75 * aSeed) * (0.45 + 0.9 * grow);
+    vFade = (1.0 - p) * (0.55 + 0.45 * aSeed);
+    gl_Position = projectionMatrix * mv;
+  }
+`;
+
+const PUFF_FRAGMENT = /* glsl */ `
+  uniform vec3 uColor;
+  uniform float uOpacity;
+  varying float vFade;
+
+  void main() {
+    vec2 p = gl_PointCoord - 0.5;
+    float d = length(p) * 2.0;
+    float soft = pow(smoothstep(1.0, 0.05, d), 1.6);
+    gl_FragColor = vec4(uColor, soft * vFade * uOpacity);
+    #include <colorspace_fragment>
+  }
+`;
+
+function smoothstep(edge0: number, edge1: number, value: number): number {
+  const t = clamp((value - edge0) / Math.max(0.0001, edge1 - edge0), 0, 1);
+  return t * t * (3 - 2 * t);
+}
+
 function fract(value: number): number {
   return value - Math.floor(value);
 }
@@ -683,6 +726,151 @@ export default function FlyingObjectLayer() {
         eyes.push({ eye, pupil, brow, side, browBaseY, browBaseRot });
       }
 
+      // --- Magic wand shown briefly on each side-wrap leg. It floats beside
+      // the core and waves; the star tip takes the active accent colour.
+      const wandStickGeo = new THREE.CylinderGeometry(0.038, 0.052, 0.82, 8);
+      const wandTipGeo = new THREE.OctahedronGeometry(0.16, 0);
+      geometries.push(wandStickGeo, wandTipGeo);
+      const wandStickMat = new THREE.MeshBasicMaterial({
+        color: new THREE.Color(palette.objectArc),
+        transparent: true,
+        opacity: 0,
+        depthTest: false,
+        depthWrite: false,
+        toneMapped: false,
+      });
+      const wandTipMat = new THREE.MeshBasicMaterial({
+        color: currentAccent.clone(),
+        transparent: true,
+        opacity: 0,
+        depthTest: false,
+        depthWrite: false,
+        toneMapped: false,
+      });
+      materials.push(wandStickMat, wandTipMat);
+      const wandGroup = new THREE.Group();
+      wandGroup.position.set(0.92, 0.02, 0.72);
+      wandGroup.visible = false;
+      const wandStick = new THREE.Mesh(wandStickGeo, wandStickMat);
+      wandStick.position.y = 0.41;
+      wandStick.renderOrder = 8;
+      const wandTip = new THREE.Mesh(wandTipGeo, wandTipMat);
+      wandTip.position.y = 0.92;
+      wandTip.renderOrder = 9;
+      wandGroup.add(wandStick, wandTip);
+      root.add(wandGroup);
+
+      // --- Poof bursts: magic smoke + sparkles + flash ring at the edge where
+      // the companion rolls off or re-enters. A tiny pool keeps triggering flat.
+      const makePuffGeo = (count: number) => {
+        const pos = new Float32Array(count * 3);
+        const seeds = new Float32Array(count);
+        for (let i = 0; i < count; i++) {
+          const angle = (i / count) * Math.PI * 2 + Math.sin(i * 7.3) * 0.45;
+          const z = Math.cos(i * 4.7 + 1.2) * 0.7;
+          const planar = Math.sqrt(Math.max(0.1, 1 - z * z * 0.35));
+          pos[i * 3] = Math.cos(angle) * planar;
+          pos[i * 3 + 1] = Math.sin(angle) * planar * 0.82 + 0.25;
+          pos[i * 3 + 2] = z * 0.3;
+          seeds[i] = fract(Math.sin(i * 12.9898 + 3.11) * 43758.5453);
+        }
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+        geo.setAttribute("aSeed", new THREE.BufferAttribute(seeds, 1));
+        return geo;
+      };
+      const smokeGeo = makePuffGeo(12);
+      const sparkGeo = makePuffGeo(11);
+      const poofRingGeo = new THREE.RingGeometry(0.55, 1, 32);
+      geometries.push(smokeGeo, sparkGeo, poofRingGeo);
+
+      const POOF_DURATION = 0.72;
+      const poofBursts: Array<{
+        group: ThreeTypes.Group;
+        smokeMat: ThreeTypes.ShaderMaterial;
+        sparkMat: ThreeTypes.ShaderMaterial;
+        ring: ThreeTypes.Mesh;
+        ringMat: ThreeTypes.MeshBasicMaterial;
+        age: number;
+        active: boolean;
+      }> = [];
+      for (let i = 0; i < 4; i++) {
+        const group = new THREE.Group();
+        group.visible = false;
+        scene.add(group);
+        const smokeMat = new THREE.ShaderMaterial({
+          uniforms: {
+            uProgress: { value: 0 },
+            uPointSize: { value: 18 },
+            uSpread: { value: 44 },
+            uColor: { value: currentAccent.clone() },
+            uOpacity: { value: 0.9 },
+          },
+          vertexShader: PUFF_VERTEX,
+          fragmentShader: PUFF_FRAGMENT,
+          transparent: true,
+          depthTest: false,
+          depthWrite: false,
+        });
+        const sparkMat = new THREE.ShaderMaterial({
+          uniforms: {
+            uProgress: { value: 0 },
+            uPointSize: { value: 11 },
+            uSpread: { value: 58 },
+            uColor: { value: currentAccent.clone() },
+            uOpacity: { value: 1 },
+          },
+          vertexShader: PUFF_VERTEX,
+          fragmentShader: PUFF_FRAGMENT,
+          transparent: true,
+          depthTest: false,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+        });
+        const ringMat = new THREE.MeshBasicMaterial({
+          color: currentAccent.clone(),
+          transparent: true,
+          opacity: 0,
+          depthTest: false,
+          depthWrite: false,
+          toneMapped: false,
+          side: THREE.DoubleSide,
+          blending: THREE.AdditiveBlending,
+        });
+        materials.push(smokeMat, sparkMat, ringMat);
+        const smoke = new THREE.Points(smokeGeo, smokeMat);
+        smoke.frustumCulled = false;
+        smoke.renderOrder = 6;
+        const sparks = new THREE.Points(sparkGeo, sparkMat);
+        sparks.frustumCulled = false;
+        sparks.renderOrder = 7;
+        const ring = new THREE.Mesh(poofRingGeo, ringMat);
+        ring.renderOrder = 5;
+        group.add(ring, smoke, sparks);
+        poofBursts.push({ group, smokeMat, sparkMat, ring, ringMat, age: 0, active: false });
+      }
+
+      const spawnPoof = (side: -1 | 1, yScreen: number, width: number, height: number) => {
+        const burst =
+          poofBursts.find((candidate) => !candidate.active) ??
+          poofBursts.reduce((oldest, candidate) =>
+            candidate.age > oldest.age ? candidate : oldest
+          );
+        const edgeScreenX = side < 0 ? 14 : width - 14;
+        burst.group.position.set(edgeScreenX - width / 2, height / 2 - yScreen, 0);
+        burst.group.visible = true;
+        burst.active = true;
+        burst.age = 0;
+        const white = new THREE.Color(0xffffff);
+        (burst.smokeMat.uniforms.uColor.value as ThreeTypes.Color)
+          .copy(currentAccent)
+          .lerp(white, 0.55);
+        (burst.sparkMat.uniforms.uColor.value as ThreeTypes.Color)
+          .copy(currentAccent)
+          .lerp(white, 0.25);
+        (burst.ringMat.color as ThreeTypes.Color).copy(currentAccent).lerp(white, 0.2);
+      };
+
       // --- Viewport / size
       let vw = 1;
       let vh = 1;
@@ -729,6 +917,8 @@ export default function FlyingObjectLayer() {
       let isBlinking = false;
       let eyeLookX = 0;
       let eyeLookY = 0;
+      let lastCrossLeg = -1;
+      let lastCrossU = 0;
 
       const applyPalette = (next: ScenePalette) => {
         palette = next;
@@ -739,6 +929,7 @@ export default function FlyingObjectLayer() {
         (arcMat.uniforms.uColor.value as ThreeTypes.Color).set(next.objectArc);
         (nodeMat.uniforms.uGlow.value as ThreeTypes.Color).set(next.objectHighlight);
         (haloMat.uniforms.uOpacity.value as number) = next.objectHaloStrength;
+        wandStickMat.color.set(next.objectArc);
       };
 
       const tick = (now: number) => {
@@ -848,6 +1039,32 @@ export default function FlyingObjectLayer() {
         currentPose += (poseTarget - currentPose) * (1 - Math.exp(-dt * 4));
         roamPresence += ((roam ? 1 : 0) - roamPresence) * (1 - Math.exp(-dt * 5));
 
+        // Trigger a magic poof each time the companion crosses an edge during
+        // a wrap leg (left exit / right entry, and vice versa). Poofs are
+        // time-animated after trigger so they play out smoothly even if the
+        // reader stops scrolling mid-burst.
+        if (roam && roam.crossing) {
+          if (lastCrossLeg !== roam.leg) {
+            lastCrossLeg = roam.leg;
+            lastCrossU = roam.u;
+          } else {
+            const u = roam.u;
+            const crossed = (threshold: number) =>
+              (lastCrossU < threshold && u >= threshold) ||
+              (lastCrossU > threshold && u <= threshold);
+            if (crossed(0.42)) {
+              spawnPoof(roam.side === 1 ? -1 : 1, roam.y, vw, vh);
+            }
+            if (crossed(0.58)) {
+              spawnPoof(roam.side, roam.y, vw, vh);
+            }
+            lastCrossU = u;
+          }
+        } else {
+          lastCrossLeg = -1;
+          lastCrossU = 0;
+        }
+
         const strength = flight.strength * appear;
 
         const objectRadius = 1.86 * basePx * flight.scale;
@@ -860,16 +1077,23 @@ export default function FlyingObjectLayer() {
         const sway = Math.sin(elapsed * 1.25) * Math.min(2.4, basePx * 0.04) * roamIdle;
         const targetX = (roam ? roam.x : flight.x) + sway;
         const targetY = (roam ? roam.y : flight.y) + bob;
-        const cx = clamp(
-          targetX,
-          objectRadius + OBJECT_EDGE_MARGIN,
-          Math.max(objectRadius + OBJECT_EDGE_MARGIN, vw - objectRadius - OBJECT_EDGE_MARGIN)
-        );
-        const cy = clamp(
-          targetY,
-          objectRadius + OBJECT_EDGE_MARGIN,
-          Math.max(objectRadius + OBJECT_EDGE_MARGIN, vh - objectRadius - OBJECT_EDGE_MARGIN)
-        );
+        // Roam poses already know their safe perches and intentionally leave
+        // the viewport during edge wraps; clamping them would pin the core to
+        // the gutter instead of letting it roll off screen.
+        const cx = roam
+          ? targetX
+          : clamp(
+              targetX,
+              objectRadius + OBJECT_EDGE_MARGIN,
+              Math.max(objectRadius + OBJECT_EDGE_MARGIN, vw - objectRadius - OBJECT_EDGE_MARGIN)
+            );
+        const cy = roam
+          ? targetY
+          : clamp(
+              targetY,
+              objectRadius + OBJECT_EDGE_MARGIN,
+              Math.max(objectRadius + OBJECT_EDGE_MARGIN, vh - objectRadius - OBJECT_EDGE_MARGIN)
+            );
 
         // Feed the shared bridge + write our own canvas opacity.
         sceneVisual.x = cx / vw;
@@ -919,15 +1143,38 @@ export default function FlyingObjectLayer() {
           Math.sin(elapsed * 0.22) * 0.035 + currentPose * 0.06 + extraFlip
         );
 
-        // --- Eyes: look toward the cursor, blink regularly, widen mid-leap.
+        // --- Wand: handed over shortly before a wrap, held through the exit /
+        // re-entry poofs, then lowered after landing.
+        const wandAmount =
+          roam && roam.crossing
+            ? Math.min(smoothstep(0.02, 0.14, roam.u), 1 - smoothstep(0.86, 0.98, roam.u))
+            : 0;
+        const wandVisible = wandAmount > 0.015;
+        wandGroup.visible = wandVisible;
+        if (wandVisible) {
+          wandGroup.scale.setScalar(0.55 + 0.45 * wandAmount);
+          wandGroup.rotation.set(
+            -0.1 + Math.sin(elapsed * 5.6) * 0.16 * wandAmount,
+            0.15 * wandAmount,
+            -0.55 + Math.sin(elapsed * 8.2) * 0.24 * wandAmount
+          );
+          wandStickMat.opacity = wandAmount;
+          wandTipMat.opacity = wandAmount;
+          wandTipMat.color.copy(currentAccent);
+        }
+
+        // --- Eyes: look toward the cursor (or the wand), blink regularly,
+        // widen mid-leap.
         const objNdcX = (cx / vw) * 2 - 1;
         const objNdcY = 1 - (cy / vh) * 2;
         const relX = clamp(pointerTargetX - objNdcX, -1.5, 1.5);
         const relY = clamp(pointerTargetY - objNdcY, -1.5, 1.5);
         const lookTargetX =
           clamp(relX * 0.95 + Math.sin(elapsed * 0.55) * 0.16, -1, 1) * 0.06 +
-          (roam ? roam.side * roam.jump * 0.018 : 0);
-        const lookTargetY = clamp(relY * 0.8 + Math.sin(elapsed * 0.43) * 0.12, -1, 1) * 0.05;
+          (roam ? roam.side * roam.jump * 0.018 : 0) +
+          wandAmount * 0.032;
+        const lookTargetY =
+          clamp(relY * 0.8 + Math.sin(elapsed * 0.43) * 0.12, -1, 1) * 0.05 + wandAmount * 0.01;
         const lookEase = 1 - Math.exp(-dt * 10);
         eyeLookX += (lookTargetX - eyeLookX) * lookEase;
         eyeLookY += (lookTargetY - eyeLookY) * lookEase;
@@ -973,6 +1220,28 @@ export default function FlyingObjectLayer() {
         halo.scale.setScalar(
           basePx * flight.scale * 3.0 * (0.85 + 0.15 * appear) * (1 + jumpAmount * 0.12)
         );
+
+        // --- Poof burst playback
+        const poofBase = basePx * flight.scale;
+        for (const burst of poofBursts) {
+          if (!burst.active) continue;
+          burst.age += dt;
+          const progress = burst.age / POOF_DURATION;
+          if (progress >= 1) {
+            burst.active = false;
+            burst.group.visible = false;
+            continue;
+          }
+          const eased = 1 - Math.pow(1 - progress, 2);
+          (burst.smokeMat.uniforms.uProgress.value as number) = progress;
+          (burst.smokeMat.uniforms.uPointSize.value as number) = poofBase * 0.26 * pixelRatio;
+          (burst.smokeMat.uniforms.uSpread.value as number) = poofBase * 1.75;
+          (burst.sparkMat.uniforms.uProgress.value as number) = Math.min(1, progress * 1.3);
+          (burst.sparkMat.uniforms.uPointSize.value as number) = poofBase * 0.16 * pixelRatio;
+          (burst.sparkMat.uniforms.uSpread.value as number) = poofBase * 2.1;
+          burst.ring.scale.setScalar(poofBase * (0.3 + 0.9 * eased));
+          burst.ringMat.opacity = Math.sin(Math.PI * Math.min(1, progress * 1.9)) * 0.5;
+        }
 
         // --- Uniforms
         (coreMat.uniforms.uTime.value as number) = elapsed;

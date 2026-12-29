@@ -178,6 +178,10 @@ export interface RoamState {
   side: -1 | 1;
   /** Current leg index; also cycles the accent wheel. */
   leg: number;
+  /** Raw jump progress 0..1 within the current leg (0 during rest). */
+  u: number;
+  /** True when this leg wraps to the other side via an edge roll-off. */
+  crossing: boolean;
 }
 
 /** Fraction of each scroll leg spent resting before the next leap starts. */
@@ -266,5 +270,7 @@ export function computeRoamPose(input: RoamInput): RoamState {
     flip,
     side: to.x >= viewportW * 0.5 ? 1 : -1,
     leg,
+    u,
+    crossing,
   };
 }
