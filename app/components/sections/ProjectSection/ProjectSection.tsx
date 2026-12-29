@@ -9,7 +9,9 @@ import Section from "../../Section/Section";
 import SectionConfig from "../../../config/SectionConfig";
 import { getIcon } from "../../icons/Icons";
 import type { CSSProperties } from "react";
-import { setActiveProjectIndex, setProjectCount } from "../../scene/sceneState";
+import { useIsDarkMode } from "../../Menu/useIsDarkMode";
+import { accentHex, normalizeAccentSlot } from "../../scene/scenePalette";
+import { setActiveProjectIndex } from "../../scene/sceneState";
 import { playSound } from "@/lib/sound";
 import { scrollToElementCentered } from "@/lib/scrollToSection";
 import Projects from "@/app/config/ProjectsConfig";
@@ -56,24 +58,25 @@ function coverStyle(project: (typeof Projects)[number]): CSSProperties {
   } as CSSProperties;
 }
 
+function accentStyle(theme: "light" | "dark", index: number): CSSProperties {
+  return {
+    "--project-accent": accentHex(theme, index),
+  } as CSSProperties;
+}
+
 const ProjectSection = forwardRef<HTMLDivElement>((_, ref) => {
   const [activeIndex, setActiveIndex] = useState(0);
   const rowRefs = useRef<Array<HTMLLIElement | null>>([]);
   const lockUntilRef = useRef(0);
   const lockTimeoutRef = useRef<number | null>(null);
+  const isDark = useIsDarkMode();
+  const theme = isDark ? "dark" : "light";
   const count = Projects.length;
 
   // Publish the active project to the shared WebGL scene state.
   useEffect(() => {
     setActiveProjectIndex(activeIndex);
   }, [activeIndex]);
-
-  // Publish the project count so runtime accent generation spreads hues
-  // around the wheel for this exact list length.
-  useEffect(() => {
-    setProjectCount(count);
-    return () => setProjectCount(1);
-  }, [count]);
 
   useEffect(
     () => () => {
@@ -155,7 +158,10 @@ const ProjectSection = forwardRef<HTMLDivElement>((_, ref) => {
   return (
     <Section ref={ref} sectionConfig={projectSectionConfig} extraClass="project-section">
       <div className="project-story" data-active-index={activeIndex}>
-        <aside className="project-stage" style={coverStyle(activeProject)}>
+        <aside
+          className="project-stage"
+          style={{ ...coverStyle(activeProject), ...accentStyle(theme, activeIndex) }}
+        >
           <div className="project-stage__frame glass-card">
             <div className="project-stage__media" aria-hidden="true">
               {Projects.map((project, index) => (
@@ -195,6 +201,8 @@ const ProjectSection = forwardRef<HTMLDivElement>((_, ref) => {
                     key={project.name}
                     type="button"
                     className={clsx("project-stage__dot", isActive && "is-active")}
+                    style={accentStyle(theme, index)}
+                    data-accent-slot={normalizeAccentSlot(index)}
                     aria-label={`Scroll to ${project.name}`}
                     aria-current={isActive ? "true" : undefined}
                     onClick={() => handleSelect(index)}
@@ -219,6 +227,8 @@ const ProjectSection = forwardRef<HTMLDivElement>((_, ref) => {
                 id={`project-${index + 1}`}
                 className={clsx("project-row", isActive && "is-active")}
                 data-project-index={index}
+                data-accent-slot={normalizeAccentSlot(index)}
+                style={accentStyle(theme, index)}
               >
                 <article
                   className="project-row__article"

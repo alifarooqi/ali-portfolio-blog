@@ -36,6 +36,124 @@
   }
 }
 
+@keyframes timeline-segment-fill {
+  from {
+    transform: scaleY(0);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+
+// Playhead wrapper is full segment height: translating it by 100% of its own
+// height lands its top-anchored knob exactly on the next dot. It fades out
+// as it arrives so the dot's boink takes over the glow.
+@keyframes timeline-marker-travel {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0);
+  }
+  10% {
+    opacity: 1;
+  }
+  88% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, 100%, 0);
+  }
+}
+
+// Damped spring response: scale up past the target, undershoot, and ring
+// back down to rest. Keyframe density keeps the curve smooth under scroll.
+@keyframes timeline-dot-boink {
+  0% {
+    transform: scale(0.82);
+  }
+  8% {
+    transform: scale(0.86);
+  }
+  16% {
+    transform: scale(1.08);
+  }
+  24% {
+    transform: scale(1.38);
+  }
+  32% {
+    transform: scale(1.55);
+  }
+  40% {
+    transform: scale(1.46);
+  }
+  48% {
+    transform: scale(1.18);
+  }
+  56% {
+    transform: scale(0.9);
+  }
+  64% {
+    transform: scale(0.88);
+  }
+  72% {
+    transform: scale(1.02);
+  }
+  80% {
+    transform: scale(1.13);
+  }
+  88% {
+    transform: scale(1.1);
+  }
+  94% {
+    transform: scale(1.02);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes timeline-dot-fill {
+  from {
+    opacity: 0;
+    transform: scale(0.5);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes timeline-dot-ring {
+  0% {
+    opacity: 0;
+    transform: scale(0.65);
+  }
+  35% {
+    opacity: 0.85;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(2.2);
+  }
+}
+
+// Card arrives deeper in Z with a stronger tilt, then settles flat well
+// before the copy reaches the reading line; 40% opacity floor keeps text
+// legible while it travels.
+@keyframes timeline-card-tilt {
+  from {
+    opacity: 0.4;
+    transform: perspective(1000px) translate3d(0, 48px, -60px) rotateX(14deg) scale(0.96);
+  }
+  55% {
+    opacity: 1;
+  }
+  to {
+    opacity: 1;
+    transform: perspective(1000px) translate3d(0, 0, 0) rotateX(0deg) scale(1);
+  }
+}
+
 @media (prefers-reduced-motion: no-preference) {
   @supports (animation-timeline: view()) {
     // --- Home: section headers ------------------------------------------
@@ -58,6 +176,74 @@
       animation: scroll-recede linear both;
       animation-timeline: scroll(root block);
       animation-range: 0 60vh;
+    }
+
+    // --- Home: experience 3D scroll timeline ------------------------------
+    // Every row owns a measured rail segment. `view-timeline-inset: 0 40vh`
+    // moves the timeline's end edge to a reading line 60vh down the
+    // viewport, so a segment's `entry` phase runs while its top dot crosses
+    // that line to when its bottom dot does — one dot-to-dot traversal per
+    // segment, exactly one segment height of scroll. The fill and playhead
+    // finish at 72% of that distance (≈1.39× page scroll speed), then the
+    // next dot boinks over the remaining scroll as it settles onto the line.
+    // Scoped to the segment/host children so MotionDiv's entrance on
+    // `__entry` and TiltCard's cursor tilt on `__card` stay decoupled.
+    .experience-timeline .experience-timeline__segment {
+      view-timeline-name: --experience-segment;
+      view-timeline-axis: block;
+      view-timeline-inset: 0 40vh;
+    }
+
+    .experience-timeline .experience-timeline__rail-fill {
+      opacity: 1;
+      animation: timeline-segment-fill linear both;
+      animation-timeline: --experience-segment;
+      animation-range: entry 0% entry 72%;
+    }
+
+    .experience-timeline .experience-timeline__marker {
+      animation: timeline-marker-travel linear both;
+      animation-timeline: --experience-segment;
+      animation-range: entry 0% entry 72%;
+    }
+
+    .experience-timeline .experience-timeline__dot {
+      animation: timeline-dot-boink linear both;
+      animation-timeline: --experience-segment;
+      animation-range: entry 62% entry 94%;
+    }
+
+    .experience-timeline .experience-timeline__dot::before {
+      animation: timeline-dot-fill linear both;
+      animation-timeline: --experience-segment;
+      animation-range: entry 68% entry 82%;
+    }
+
+    .experience-timeline .experience-timeline__dot::after {
+      animation: timeline-dot-ring linear both;
+      animation-timeline: --experience-segment;
+      animation-range: entry 66% entry 94%;
+    }
+
+    // The lead dot has no incoming segment; it boinks as the playhead
+    // departs from it into the first segment.
+    .experience-timeline .experience-timeline__dot--lead {
+      animation-range: entry 0% entry 24%;
+    }
+
+    .experience-timeline .experience-timeline__dot--lead::before {
+      animation-range: entry 0% entry 10%;
+    }
+
+    .experience-timeline .experience-timeline__dot--lead::after {
+      animation-range: entry 0% entry 26%;
+    }
+
+    .experience-timeline .experience-timeline__stage {
+      transform-origin: center bottom;
+      animation: timeline-card-tilt linear both;
+      animation-timeline: view();
+      animation-range: entry 0% cover 42%;
     }
 
     // --- Blog index: stacked cards rise in; desktop scrolly rows stay put ---
@@ -115,11 +301,22 @@
   .top-section .signature,
   .top-section .intro,
   .top-section .social,
+  .experience-timeline__rail-fill,
+  .experience-timeline__stage,
+  .experience-timeline__dot,
+  .experience-timeline__dot::before,
+  .experience-timeline__dot::after,
+  .reviews-grid__cell,
   .blog-row,
   .blog-post-section .title,
   .blog-post-section .about-writer {
     animation: none !important;
     opacity: 1 !important;
     transform: none !important;
+  }
+
+  .experience-timeline__marker {
+    animation: none !important;
+    opacity: 0 !important;
   }
 }

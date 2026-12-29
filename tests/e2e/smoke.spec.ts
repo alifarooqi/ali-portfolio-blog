@@ -38,7 +38,348 @@ test.describe("smoke", () => {
     await expect(page.locator("section#review h2")).toHaveText("Reviews");
     await expect(page.locator("section#contact h2")).toHaveText("Contact");
 
+    // Experience 3D scroll timeline stays decoupled from MotionDiv + TiltCard,
+    // settles flat with full opacity when scrolled past its entry range, and
+    // keeps the page free of horizontal overflow.
+    const timelineStage = page.locator(".experience-timeline__stage").first();
+    await timelineStage.scrollIntoViewIfNeeded();
+    await page.evaluate(() => {
+      const stage = document.querySelector(".experience-timeline__stage");
+      if (!stage) return;
+      const rect = stage.getBoundingClientRect();
+      window.scrollTo(0, rect.top + window.scrollY - window.innerHeight * 0.35);
+    });
+    await expect(timelineStage).toBeVisible();
+    await expect
+      .poll(() => timelineStage.evaluate((el) => Number(getComputedStyle(el).opacity)))
+      .toBe(1);
+    const railFill = page.locator(".experience-timeline__rail-fill").first();
+    await expect
+      .poll(() => railFill.evaluate((el) => Number(getComputedStyle(el).opacity)))
+      .toBe(1);
+
+    // Segmented rail: one segment per row, and the playhead traverses each
+    // dot-to-dot segment faster than page scroll before triggering the
+    // destination dot's spring boink.
+    const segmentCount = await page.locator(".experience-timeline__segment").count();
+    expect(segmentCount).toBe(await page.locator(".experience-timeline__item").count());
+    const segment = await page.evaluate(() => {
+      const el = document.querySelector(".experience-timeline__segment");
+      if (!el) return null;
+      const rect = el.getBoundingClientRect();
+      return { top: rect.top + window.scrollY, height: rect.height, line: window.innerHeight * 0.6 };
+    });
+    expect(segment).not.toBeNull();
+    if (!segment) return;
+
+    // 72% entry is when the fill and playhead reach the bottom dot; sample
+    // mid-sweep to prove the playhead actually travels at a scroll-linked
+    // differential speed rather than staying pinned to the viewport.
+    await page.evaluate(
+      ({ top, height, line }) => window.scrollTo(0, top - line + height * 0.36),
+      segment
+    );
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const seg = document.querySelector(".experience-timeline__segment");
+          const fill = seg?.querySelector(".experience-timeline__rail-fill");
+          const marker = seg?.querySelector(".experience-timeline__marker");
+          if (!seg || !fill || !marker) return 0;
+          return new DOMMatrixReadOnly(getComputedStyle(marker).transform).f / seg.getBoundingClientRect().height;
+        })
+      )
+      .toBeGreaterThan(0.3);
+
+    await page.evaluate(
+      ({ top, height, line }) => window.scrollTo(0, top - line + height * 0.72),
+      segment
+    );
+    await expect
+      .poll(() =>
+        page
+          .locator(".experience-timeline__dot--end")
+          .first()
+          .evaluate((el) => new DOMMatrixReadOnly(getComputedStyle(el).transform).a)
+      )
+      .toBeGreaterThan(1.2);
+
+    const hasHorizontalOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth + 1
+    );
+    expect(hasHorizontalOverflow).toBe(false);
+
     expect(errors, "unexpected console errors on /").toEqual([]);
+  });
+
+  test("experience border, reversed sticky reviews, and shared accent sequence", async ({
+    page,
+  }) => {
+    const errors = await assertNoUnexpectedConsoleErrors(page);
+    await page.goto("/");
+
+    const accents = await page.evaluate(() => {
+      const read = (selector: string, variable: string) =>
+        [...document.querySelectorAll(selector)].map((el) =>
+          getComputedStyle(el).getPropertyValue(variable).trim()
+        );
+      return {
+        experience: read(".experience-timeline__item", "--entry-accent"),
+        projects: read(".project-row", "--project-accent"),
+      };
+    });
+    expect(accents.experience.length).toBeGreaterThan(1);
+    expect(accents.projects.length).toBeGreaterThan(1);
+    expect(new Set(accents.experience).size).toBe(accents.experience.length);
+    expect(new Set(accents.projects).size).toBe(accents.projects.length);
+    // Both sections start on the same wheel slot as the brand blue in Blogs.
+    expect(accents.experience[0]).toBe(accents.projects[0]);
+
+    const borders = await page.evaluate(() => {
+      const read = (selector: string, property: "borderRightWidth" | "borderLeftWidth") => {
+        const el = document.querySelector(selector);
+        return el ? getComputedStyle(el)[property] : null;
+      };
+      return {
+        experienceRight: read(".experience-section .section-header", "borderRightWidth"),
+        contactRight: read("#contact .section-header", "borderRightWidth"),
+        reviewLeft: read(".review-section .section-header", "borderLeftWidth"),
+      };
+    });
+    // Experience drops its divider (the timeline rail is the guide); other
+    // sections keep the standard header border.
+    expect(borders.experienceRight).toBe("0px");
+    expect(borders.contactRight).not.toBe("0px");
+    expect(borders.reviewLeft).not.toBe("0px");
+
+    const layout = await page.evaluate(() => {
+      const section = (selector: string) => {
+        const el = document.querySelector(selector);
+        if (!el) return null;
+        const rect = el.getBoundingClientRect();
+        return {
+          top: rect.top + window.scrollY,
+          bottom: rect.bottom + window.scrollY,
+          left: rect.left,
+        };
+      };
+      const reviewSection = document.querySelector(".review-section .section");
+      const reviewHeader = section(".review-section .section-header");
+      const reviewContent = section(".review-section .section-content");
+      const inner = document.querySelector(".review-section .section-header-inner");
+      return {
+        experience: section(".experience-section"),
+        review: section(".review-section"),
+        reviewFlex: reviewSection ? getComputedStyle(reviewSection).flexDirection : null,
+        reviewTextAlign: document.querySelector(".review-section .section-content")
+          ? getComputedStyle(document.querySelector(".review-section .section-content")!).textAlign
+          : null,
+        reviewHeaderLeft: reviewHeader?.left ?? null,
+        reviewContentLeft: reviewContent?.left ?? null,
+        reviewHeaderInnerPosition: inner ? getComputedStyle(inner).position : null,
+        viewport: window.innerHeight,
+      };
+    });
+    expect(layout.experience).not.toBeNull();
+    expect(layout.review).not.toBeNull();
+    if (!layout.experience || !layout.review) return;
+    // Reversed reviews: heading column on the right, content column on the
+    // left, right-aligned copy, same sticky header mechanism as Experience.
+    expect(layout.reviewFlex).toBe("row-reverse");
+    expect(layout.reviewTextAlign).toBe("right");
+    expect(layout.reviewHeaderInnerPosition).toBe("sticky");
+    expect(layout.reviewHeaderLeft).not.toBeNull();
+    expect(layout.reviewContentLeft).not.toBeNull();
+    expect(layout.reviewHeaderLeft!).toBeGreaterThan(layout.reviewContentLeft!);
+
+    const measureCenter = (selector: string) =>
+      page.evaluate((sel) => {
+        const inner = document.querySelector(sel);
+        if (!inner) return null;
+        const rect = inner.getBoundingClientRect();
+        return rect.top + rect.height / 2;
+      }, selector);
+
+    const checkSticky = async (
+      section: { top: number; bottom: number },
+      selector: string
+    ) => {
+      const firstScroll = section.top + 160;
+      const secondScroll = Math.min(firstScroll + 200, section.bottom - 220);
+      await page.evaluate((y) => window.scrollTo(0, y), firstScroll);
+      // Let the 0.3s section-active lift transition settle before measuring.
+      await page.waitForTimeout(400);
+      await expect.poll(() => measureCenter(selector)).not.toBeNull();
+      const firstCenter = await measureCenter(selector);
+      await page.evaluate((y) => window.scrollTo(0, y), secondScroll);
+      await page.waitForTimeout(400);
+      const secondCenter = await measureCenter(selector);
+      expect(firstCenter).not.toBeNull();
+      expect(secondCenter).not.toBeNull();
+      if (firstCenter === null || secondCenter === null) return;
+      // Label stays near the viewport midpoint while its content column
+      // scrolls (the active section lift shifts it up by 5px).
+      expect(Math.abs(firstCenter - layout.viewport * 0.5)).toBeLessThan(16);
+      expect(Math.abs(secondCenter - layout.viewport * 0.5)).toBeLessThan(16);
+      // The header's own scroll-rise entrance can leave a few px of residual
+      // translate at the first sample; a non-sticky header would move by the
+      // full scroll delta.
+      expect(Math.abs(secondCenter - firstCenter)).toBeLessThan(12);
+    };
+
+    await checkSticky(layout.experience, ".experience-section .section-header-inner");
+    await checkSticky(layout.review, ".review-section .section-header-inner");
+
+    expect(errors, "unexpected console errors on /").toEqual([]);
+  });
+
+  test("reviews list tracks the active card and scrolls rail selection to centre", async ({
+    page,
+  }) => {
+    const errors = await assertNoUnexpectedConsoleErrors(page);
+    await page.goto("/");
+
+    const railDots = page.locator(".reviews-rail__dot");
+    const cells = page.locator(".reviews-grid__cell");
+    const count = await cells.count();
+    expect(count).toBeGreaterThan(1);
+    await expect(railDots).toHaveCount(count);
+    await expect(page.locator(".reviews-rail")).toBeVisible();
+
+    // All review cards are visible in the continuous list.
+    const initial = await page.evaluate(() => {
+      const cards = [...document.querySelectorAll(".reviews-grid__cell")];
+      return {
+        active: cards.findIndex((card) => card.classList.contains("is-active")),
+        opacities: cards.map((card) => Number(getComputedStyle(card).opacity)),
+      };
+    });
+    expect(initial.active).toBe(0);
+    expect(initial.opacities.every((value) => value > 0.5)).toBe(true);
+
+    const accents = await page.evaluate(() => {
+      const dots = [...document.querySelectorAll(".reviews-rail__dot")];
+      const cards = [...document.querySelectorAll(".reviews-grid__cell")];
+      return cards.map((card, index) => ({
+        dot: getComputedStyle(dots[index]).getPropertyValue("--review-accent").trim(),
+        cell: getComputedStyle(card).getPropertyValue("--review-accent").trim(),
+      }));
+    });
+    for (const pair of accents) expect(pair.dot).toBe(pair.cell);
+    expect(new Set(accents.map((pair) => pair.cell)).size).toBe(accents.length);
+
+    const last = count - 1;
+    await page.evaluate((index) => {
+      const cell = document.querySelectorAll(".reviews-grid__cell")[index];
+      const rect = cell.getBoundingClientRect();
+      window.scrollTo(0, rect.top + window.scrollY + rect.height / 2 - window.innerHeight / 2);
+    }, last);
+    await expect
+      .poll(() =>
+        page.evaluate(
+          (index) =>
+            document.querySelectorAll(".reviews-rail__dot")[index]?.classList.contains("is-active"),
+          last
+        )
+      )
+      .toBe(true);
+    await expect
+      .poll(() =>
+        page.evaluate(
+          (index) =>
+            document.querySelectorAll(".reviews-grid__cell")[index]?.classList.contains("is-active"),
+          last
+        )
+      )
+      .toBe(true);
+
+    // Edge reviews highlight as soon as the reading line enters their card,
+    // not only once their centre is close — even for the longest/shortest
+    // cards. Check the last card near its top edge and the first near its
+    // bottom edge (scrolling upward).
+    const cardBounds = await page.evaluate(() =>
+      [...document.querySelectorAll(".reviews-grid__cell")].map((cell) => {
+        const rect = cell.getBoundingClientRect();
+        return { top: rect.top + window.scrollY, bottom: rect.bottom + window.scrollY };
+      })
+    );
+    await page.evaluate((bounds) => {
+      const line = window.innerHeight * 0.5;
+      window.scrollTo(0, bounds.top + 6 - line);
+    }, cardBounds[last]);
+    await expect
+      .poll(() =>
+        page.evaluate(
+          (index) =>
+            document.querySelectorAll(".reviews-grid__cell")[index]?.classList.contains("is-active"),
+          last
+        )
+      )
+      .toBe(true);
+
+    await page.evaluate((bounds) => {
+      const line = window.innerHeight * 0.5;
+      window.scrollTo(0, bounds.bottom - 6 - line);
+    }, cardBounds[0]);
+    await expect
+      .poll(() =>
+        page.evaluate(() =>
+          document.querySelectorAll(".reviews-grid__cell")[0]?.classList.contains("is-active")
+        )
+      )
+      .toBe(true);
+
+    // Clicking the first reviewer scrolls that review to the reading line and
+    // activates its accent rail.
+    await railDots.first().click();
+    await expect
+      .poll(
+        () =>
+          page.evaluate(() => {
+            const cell = document.querySelectorAll(".reviews-grid__cell")[0];
+            const rect = cell.getBoundingClientRect();
+            return Math.abs(rect.top + rect.height / 2 - window.innerHeight / 2);
+          }),
+        { timeout: 5000 }
+      )
+      .toBeLessThan(12);
+    await expect
+      .poll(() =>
+        page.evaluate(() =>
+          document.querySelectorAll(".reviews-rail__dot")[0]?.classList.contains("is-active")
+        )
+      )
+      .toBe(true);
+    const activeRailOpacity = await cells
+      .first()
+      .evaluate((el) =>
+        Number(getComputedStyle(el.querySelector(".review-card")!, "::after").opacity)
+      );
+    expect(activeRailOpacity).toBeGreaterThan(0.7);
+
+    expect(errors, "unexpected console errors on /").toEqual([]);
+  });
+
+  test("reviews mobile hides the chapter rail and keeps accent-tinted cards", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/");
+
+    await expect(page.locator(".reviews-rail")).toBeHidden();
+    const info = await page.evaluate(() => {
+      const cells = [...document.querySelectorAll(".reviews-grid__cell")];
+      return {
+        count: cells.length,
+        accents: cells.map((cell) =>
+          getComputedStyle(cell).getPropertyValue("--review-accent").trim()
+        ),
+        opacity: cells.map((cell) => Number(getComputedStyle(cell).opacity)),
+        overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
+      };
+    });
+    expect(info.count).toBeGreaterThan(1);
+    expect(new Set(info.accents).size).toBe(info.accents.length);
+    expect(info.overflow).toBe(false);
+    expect(info.opacity.every((value) => value > 0.5)).toBe(true);
   });
 
   test("blog index lists posts and links to a post page", async ({ page }) => {
@@ -261,12 +602,32 @@ test.describe("prefers-reduced-motion", () => {
     await page.goto("/");
 
     // The scroll-effect rules are gated behind a no-preference media query, so
-    // section headers must carry no animation at all.
-    const animationName = await page.evaluate(() => {
-      const header = document.querySelector(".section-header");
-      return header ? getComputedStyle(header).animationName : null;
+    // section headers and Experience timeline hosts carry no animation at all.
+    const animations = await page.evaluate(() => {
+      const selectors = [
+        ".section-header",
+        ".experience-timeline__rail-fill",
+        ".experience-timeline__marker",
+        ".experience-timeline__stage",
+        ".experience-timeline__dot",
+        ".reviews-grid__cell",
+      ];
+      return selectors.map((selector) => {
+        const el = document.querySelector(selector);
+        return el ? getComputedStyle(el).animationName : null;
+      });
     });
-    expect([null, "none"]).toContain(animationName);
+    for (const animationName of animations) {
+      expect([null, "none"]).toContain(animationName);
+    }
+
+    // The progress rail stays hidden under reduced motion so only the static
+    // ::before rail renders.
+    const railFillOpacity = await page
+      .locator(".experience-timeline__rail-fill")
+      .first()
+      .evaluate((el) => getComputedStyle(el).opacity);
+    expect(railFillOpacity).toBe("0");
 
     // Navigation still works.
     await page.locator('.intro__actions a[href="/blog"]').click();
