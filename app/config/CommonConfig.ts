@@ -89,7 +89,7 @@ const CommonConfig: CommonConfigType = {
   name: "Ali Farooqi",
   shortName: "Ali",
   role: "Software Engineer",
-  location: "China · Greater Bay Area",
+  location: "Hong Kong · China · Greater Bay Area",
 
   heroImage: "/images/faceshot.webp",
   heroImageAlt: "Ali Farooqi portrait",
