@@ -688,17 +688,6 @@ export default function FlyingObjectLayer() {
       let vh = 1;
       let basePx = 52;
       let pixelRatio = 1;
-      // Idle motion sleeps after a few seconds without input. Scrolling
-      // itself keeps waking the scene; once the reader settles, the object
-      // settles too (no endless auto-animation, no wasted GPU frames).
-      const IDLE_HOLD_MS = 3500;
-      let lastInteraction = performance.now();
-      let needsRender = true;
-      let wasIdleActive = true;
-      const markInteraction = () => {
-        lastInteraction = performance.now();
-      };
-
       const resize = () => {
         vw = Math.max(1, window.innerWidth);
         vh = Math.max(1, window.innerHeight);
@@ -713,11 +702,7 @@ export default function FlyingObjectLayer() {
         basePx = clamp(vw * 0.042, 40, 60);
       };
       resize();
-      const onResize = () => {
-        markInteraction();
-        needsRender = true;
-        resize();
-      };
+      const onResize = () => resize();
 
       // --- Pointer (subtle tilt/parallax; passive, desktop fine pointer only)
       let pointerX = 0;
@@ -725,13 +710,10 @@ export default function FlyingObjectLayer() {
       let pointerTargetX = 0;
       let pointerTargetY = 0;
       const onPointerMove = (event: PointerEvent) => {
-        markInteraction();
         pointerTargetX = (event.clientX / Math.max(1, vw)) * 2 - 1;
         pointerTargetY = -((event.clientY / Math.max(1, vh)) * 2 - 1);
       };
-      const onScrollActivity = () => markInteraction();
       window.addEventListener("pointermove", onPointerMove, { passive: true });
-      window.addEventListener("scroll", onScrollActivity, { passive: true });
 
       // --- Animation state
       let lastPhase: FlightPhase | null = null;
@@ -739,6 +721,7 @@ export default function FlyingObjectLayer() {
       let elapsed = 0;
       let appear = 0;
       let currentPose = 0;
+      let roamPresence = 0;
       let wasVisible = false;
       let raf = 0;
       let blinkCountdown = 2.2;
@@ -756,7 +739,6 @@ export default function FlyingObjectLayer() {
         (arcMat.uniforms.uColor.value as ThreeTypes.Color).set(next.objectArc);
         (nodeMat.uniforms.uGlow.value as ThreeTypes.Color).set(next.objectHighlight);
         (haloMat.uniforms.uOpacity.value as number) = next.objectHaloStrength;
-        needsRender = true;
       };
 
       const tick = (now: number) => {
@@ -766,19 +748,14 @@ export default function FlyingObjectLayer() {
         const dt = clamp((now - lastTime) / 1000, 0, 0.05);
         lastTime = now;
 
-        const idleActive = now - lastInteraction < IDLE_HOLD_MS;
-        if (idleActive) elapsed += dt;
-        if (!idleActive && wasIdleActive) needsRender = true;
-        wasIdleActive = idleActive;
+        // Continuous animation loop while the layer is mounted (desktop
+        // fine-pointer/no-reduced-motion only). Browsers pause RAF in hidden
+        // tabs, and dt is clamped so returning never jumps.
+        elapsed += dt;
 
         const isDark = document.documentElement.classList.contains("dark");
         const nextPalette = paletteFor(isDark);
         if (nextPalette !== palette) applyPalette(nextPalette);
-
-        // Fully settled and no input: skip DOM reads + GPU work entirely until
-        // the next scroll/pointer/resize wakes the loop (theme toggles set
-        // needsRender above).
-        if (!idleActive && !needsRender) return;
 
         const activeIndex = getActiveProjectIndex();
         const scrollY = window.scrollY;
@@ -869,18 +846,18 @@ export default function FlyingObjectLayer() {
         }
         const poseTarget = (accentIndex % 3) - 1;
         currentPose += (poseTarget - currentPose) * (1 - Math.exp(-dt * 4));
+        roamPresence += ((roam ? 1 : 0) - roamPresence) * (1 - Math.exp(-dt * 5));
 
         const strength = flight.strength * appear;
 
         const objectRadius = 1.86 * basePx * flight.scale;
         // A little perched breathing/sway while roaming; during leaps the
-        // parabolic hop already supplies the motion.
+        // hop already supplies the motion. Amplitude eases in/out with
+        // roamPresence so phase changes never snap.
         const roamRest = roam ? 1 - roam.jump : 0;
-        const bob = idleActive ? Math.sin(elapsed * 2.1) * Math.min(3.2, basePx * 0.055) * roamRest : 0;
-        const sway =
-          idleActive && roam
-            ? Math.sin(elapsed * 1.25) * Math.min(2.4, basePx * 0.04) * roamRest
-            : 0;
+        const roamIdle = roamRest * roamPresence;
+        const bob = Math.sin(elapsed * 2.1) * Math.min(3.2, basePx * 0.055) * roamIdle;
+        const sway = Math.sin(elapsed * 1.25) * Math.min(2.4, basePx * 0.04) * roamIdle;
         const targetX = (roam ? roam.x : flight.x) + sway;
         const targetY = (roam ? roam.y : flight.y) + bob;
         const cx = clamp(
@@ -911,21 +888,15 @@ export default function FlyingObjectLayer() {
             renderer.clear();
             wasVisible = false;
           }
-          needsRender = false;
           return;
         }
         wasVisible = true;
 
-        // Once the reader has been still for a few seconds the scene has
-        // settled (appear/accent/pose easing all finish inside the hold
-        // window), so skip further GPU draws until the next interaction.
-        if (!idleActive && !needsRender) return;
-
         // --- Object pose
         const extraFlip = roam ? roam.flip : 0;
         const jumpAmount = roam ? roam.jump : 0;
-        const faceTilt = roam ? 0.68 : 1;
-        if (idleActive) core.rotation.y += dt * 0.12;
+        const faceTilt = 1 - 0.32 * roamPresence;
+        core.rotation.y += dt * 0.12;
         core.rotation.x = Math.sin(elapsed * 0.25) * 0.12 + currentPose * 0.08;
         cageGroup.rotation.set(
           Math.sin(elapsed * 0.3) * 0.09 + currentPose * 0.05 + extraFlip * 0.16,
@@ -962,28 +933,22 @@ export default function FlyingObjectLayer() {
         eyeLookY += (lookTargetY - eyeLookY) * lookEase;
 
         let blinkAmount = 0;
-        if (idleActive) {
-          if (!isBlinking) {
-            blinkCountdown -= dt;
-            if (blinkCountdown <= 0) {
-              isBlinking = true;
-              blinkPhase = 0;
-            }
+        if (!isBlinking) {
+          blinkCountdown -= dt;
+          if (blinkCountdown <= 0) {
+            isBlinking = true;
+            blinkPhase = 0;
           }
-          if (isBlinking) {
-            blinkPhase += dt / 0.16;
-            if (blinkPhase >= 1) {
-              isBlinking = false;
-              blinkPhase = 0;
-              blinkCountdown = 2.4 + Math.random() * 3.2;
-            } else {
-              blinkAmount = Math.sin(Math.PI * blinkPhase);
-            }
+        }
+        if (isBlinking) {
+          blinkPhase += dt / 0.16;
+          if (blinkPhase >= 1) {
+            isBlinking = false;
+            blinkPhase = 0;
+            blinkCountdown = 2.4 + Math.random() * 3.2;
+          } else {
+            blinkAmount = Math.sin(Math.PI * blinkPhase);
           }
-        } else {
-          isBlinking = false;
-          blinkPhase = 0;
-          blinkAmount = 0;
         }
 
         const eyeWide = 1 + jumpAmount * 0.14;
@@ -1027,7 +992,6 @@ export default function FlyingObjectLayer() {
         renderer.clear();
         renderer.render(haloScene, camera);
         renderer.render(scene, camera);
-        needsRender = false;
       };
 
       // --- Cleanup
@@ -1035,7 +999,6 @@ export default function FlyingObjectLayer() {
         cancelAnimationFrame(raf);
         window.removeEventListener("resize", onResize);
         window.removeEventListener("pointermove", onPointerMove);
-        window.removeEventListener("scroll", onScrollActivity);
         for (const geo of geometries) geo.dispose();
         for (const mat of materials) mat.dispose();
         renderer.dispose();

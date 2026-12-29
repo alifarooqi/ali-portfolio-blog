@@ -187,15 +187,15 @@ export const ROAM_REST_FRACTION = 0.32;
  * Pure companion choreography after Projects. Scroll distance is split into
  * legs: each leg rests on a gutter perch, then leaps. The cycle is:
  *
- *   left-top → left-bottom  (visible backflip down the left gutter)
- *   left-bottom → right-bottom (dives under the viewport, flips, re-emerges)
- *   right-bottom → right-top (visible backflip up the right gutter)
- *   right-top → left-top (soars over the viewport, flips, re-emerges)
+ *   left-top → left-bottom    (visible backflip down the left gutter)
+ *   left-bottom → right-bottom (rolls off the left edge, rolls in from the right)
+ *   right-bottom → right-top  (visible backflip up the right gutter)
+ *   right-top → left-top      (rolls off the right edge, rolls in from the left)
  *
- * Side switches deliberately route around the outside of the viewport so the
- * companion never crosses over section copy; gutters stay clear of the
- * centred content. Positions never scroll away until the reader leaves the
- * home route.
+ * Side switches deliberately leave the viewport before wrapping around, so
+ * the companion never crosses over section copy. The flip angle is continuous
+ * across leg boundaries (alternating 0 → 2π → 0 → 2π), keeping the body and
+ * every orbiting ring continuous — no angular snap anywhere in the loop.
  */
 export function computeRoamPose(input: RoamInput): RoamState {
   const { scrollY, roamStart, viewportW, viewportH, dock, radius, margin } = input;
@@ -204,6 +204,8 @@ export function computeRoamPose(input: RoamInput): RoamState {
   const rightX = Math.max(leftX, viewportW - radius - margin);
   const highY = radius + margin;
   const lowY = Math.max(highY, viewportH - radius - margin);
+  const offscreenLeft = -(radius + margin);
+  const offscreenRight = viewportW + radius + margin;
 
   const perch = (slot: number): { x: number; y: number } => {
     const phase = ((slot % 4) + 4) % 4;
@@ -229,19 +231,32 @@ export function computeRoamPose(input: RoamInput): RoamState {
   let y: number;
 
   if (crossing) {
-    // Swap sides only while fully hidden past the top/bottom edge.
-    x = u < 0.5 ? from.x : to.x;
-    const dive = 2 * (radius + margin) + 6;
-    const direction = from.y > viewportH * 0.5 ? 1 : -1;
-    y = lerp(from.y, to.y, eased) + direction * dive * arc;
+    // Roll off the edge on the current side, stay hidden while wrapped, then
+    // roll in from the destination edge. Velocities ease to zero on both
+    // visible segments, so the only position jump happens fully offscreen.
+    const exitEdge = from.x < viewportW * 0.5 ? offscreenLeft : offscreenRight;
+    const enterEdge = to.x < viewportW * 0.5 ? offscreenLeft : offscreenRight;
+    const EXIT_END = 0.42;
+    const ENTER_START = 0.58;
+    y = lerp(from.y, to.y, eased);
+    if (u <= EXIT_END) {
+      x = lerp(from.x, exitEdge, easeInOutCubic(u / EXIT_END));
+    } else if (u < ENTER_START) {
+      x = enterEdge;
+    } else {
+      x = lerp(enterEdge, to.x, easeInOutCubic((u - ENTER_START) / (1 - ENTER_START)));
+    }
   } else {
     x = lerp(from.x, to.x, eased);
     y = lerp(from.y, to.y, eased);
   }
 
   const jump = u <= 0 || u >= 1 ? 0 : arc;
-  const flipDir = leg % 2 === 0 ? 1 : -1;
-  const flip = flipDir * Math.PI * 2 * easeInOutCubic(u);
+  // Alternate spin direction per leg while keeping the angle continuous:
+  // leg 0 goes 0 → 2π, leg 1 2π → 0, leg 2 0 → 2π, … Every boundary lands
+  // on the same full-turn orientation for the body AND the fractional orbit
+  // rotations, so nothing snaps when a leg changes.
+  const flip = Math.PI * 2 * (leg % 2 === 0 ? eased : 1 - eased);
 
   return {
     x,

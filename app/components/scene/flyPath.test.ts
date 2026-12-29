@@ -155,24 +155,66 @@ describe("computeRoamPose", () => {
     expect(mid.side).toBe(-1);
   });
 
-  it("switches sides only while fully hidden past the viewport edge", () => {
-    // Leg 1 dives under the bottom edge; leg 3 soars over the top edge.
-    const bottom = jumpMid(1);
-    expect(bottom.y - radius).toBeGreaterThan(900);
-    expect(bottom.side).toBe(1);
-    const justBefore = computeRoamPose({
+  it("rolls off the left edge and re-enters from the right, and vice versa", () => {
+    // Leg 1: left-bottom → right-bottom.
+    const beforeWrap = computeRoamPose({
       ...input,
-      scrollY: 2190 + legLength * (1 + ROAM_REST_FRACTION + (1 - ROAM_REST_FRACTION) * 0.5 - 0.001),
+      scrollY: 2190 + legLength * (1 + ROAM_REST_FRACTION + (1 - ROAM_REST_FRACTION) * 0.2),
     });
-    expect(justBefore.x).toBeCloseTo(leftX, 5);
-    const justAfter = computeRoamPose({
+    expect(beforeWrap.x).toBeLessThan(leftX);
+    expect(beforeWrap.x).toBeGreaterThan(-(radius + margin));
+    expect(beforeWrap.y).toBeCloseTo(lowY, 5);
+
+    const exiting = computeRoamPose({
       ...input,
-      scrollY: 2190 + legLength * (1 + ROAM_REST_FRACTION + (1 - ROAM_REST_FRACTION) * 0.5 + 0.001),
+      scrollY: 2190 + legLength * (1 + ROAM_REST_FRACTION + (1 - ROAM_REST_FRACTION) * 0.41),
     });
-    expect(justAfter.x).toBeCloseTo(rightX, 5);
-    const top = jumpMid(3);
-    expect(top.y + radius).toBeLessThan(0);
-    expect(top.side).toBe(-1);
+    expect(exiting.x).toBeLessThan(-radius);
+    expect(exiting.x + radius).toBeLessThan(0);
+
+    const entering = computeRoamPose({
+      ...input,
+      scrollY: 2190 + legLength * (1 + ROAM_REST_FRACTION + (1 - ROAM_REST_FRACTION) * 0.59),
+    });
+    expect(entering.x).toBeGreaterThan(1440 + radius + margin - 1);
+    expect(entering.x - radius).toBeGreaterThan(1440);
+
+    const mid = jumpMid(1);
+    expect(mid.x).toBeGreaterThan(1440);
+    expect(mid.side).toBe(1);
+
+    // Leg 3: right-top → left-top wraps the other way.
+    const topMid = jumpMid(3);
+    expect(topMid.x).toBeLessThan(0);
+    expect(topMid.side).toBe(-1);
+    expect(computeRoamPose({
+      ...input,
+      scrollY: 2190 + legLength * (3 + ROAM_REST_FRACTION + (1 - ROAM_REST_FRACTION) * 0.2),
+    }).x).toBeGreaterThan(rightX);
+  });
+
+  it("keeps orbit rotation continuous across leg and wrap boundaries", () => {
+    const boundary = (leg: number) =>
+      computeRoamPose({ ...input, scrollY: 2190 + legLength * leg });
+    const endOfLeg0 = computeRoamPose({
+      ...input,
+      scrollY: 2190 + legLength * 0.999999,
+    });
+    const startOfLeg1 = boundary(1);
+    expect(Math.abs(endOfLeg0.flip - startOfLeg1.flip)).toBeLessThan(0.01);
+    const endOfLeg1 = computeRoamPose({
+      ...input,
+      scrollY: 2190 + legLength * 1.999999,
+    });
+    const startOfLeg2 = boundary(2);
+    expect(Math.abs(endOfLeg1.flip - startOfLeg2.flip)).toBeLessThan(0.01);
+    // Fractional orbit rings driven by the flip angle therefore never jump.
+    for (const factor of [0.16, 0.32, 0.55, -0.72]) {
+      expect(Math.abs(endOfLeg0.flip * factor - startOfLeg1.flip * factor)).toBeLessThan(0.1);
+      expect(Math.abs(endOfLeg1.flip * factor - startOfLeg2.flip * factor)).toBeLessThan(0.1);
+    }
+    expect(startOfLeg1.flip).toBeCloseTo(Math.PI * 2, 4);
+    expect(startOfLeg2.flip).toBeCloseTo(0, 4);
   });
 
   it("alternates gutter perches across the cycle", () => {
@@ -191,10 +233,10 @@ describe("computeRoamPose", () => {
   });
 
   it("never crosses the central content column at any scroll position", () => {
-    for (let step = 0; step <= 80; step++) {
+    for (let step = 0; step <= 120; step++) {
       const pose = computeRoamPose({ ...input, scrollY: 2190 + step * 110 });
-      const inLeftGutter = Math.abs(pose.x - leftX) < 0.001;
-      const inRightGutter = Math.abs(pose.x - rightX) < 0.001;
+      const inLeftGutter = pose.x <= leftX + 0.001;
+      const inRightGutter = pose.x >= rightX - 0.001;
       expect(inLeftGutter || inRightGutter).toBe(true);
     }
   });
