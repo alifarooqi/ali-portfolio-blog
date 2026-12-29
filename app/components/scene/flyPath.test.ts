@@ -111,65 +111,91 @@ describe("computeFlight", () => {
 
 describe("computeRoamPose", () => {
   const legLength = 900 * 1.45;
+  const radius = 100;
+  const margin = 12;
+  const leftX = radius + margin;
+  const rightX = 1440 - radius - margin;
+  const highY = radius + margin;
+  const lowY = 900 - radius - margin;
   const input = {
     scrollY: 2190,
     roamStart: 2190,
     viewportW: 1440,
     viewportH: 900,
-    dock: { x: 220, y: 140 },
-    radius: 100,
-    margin: 12,
+    dock: { x: leftX, y: highY },
+    radius,
+    margin,
   };
-  const leftX = 100 + 12;
-  const rightX = 1440 - 100 - 12;
-  const highY = 100 + 12 + 900 * 0.06;
-  const lowY = 900 - 100 - 12 - 900 * 0.06;
+  const jumpMid = (leg: number) =>
+    computeRoamPose({
+      ...input,
+      scrollY:
+        2190 + legLength * (leg + ROAM_REST_FRACTION + (1 - ROAM_REST_FRACTION) / 2),
+    });
+  const atRest = (leg: number) =>
+    computeRoamPose({ ...input, scrollY: 2190 + legLength * (leg + 0.05) });
 
   it("rests on the project dock at the start of roam", () => {
     const rest = computeRoamPose(input);
-    expect(rest.x).toBe(220);
-    expect(rest.y).toBe(140);
+    expect(rest.x).toBe(leftX);
+    expect(rest.y).toBe(highY);
     expect(rest.jump).toBe(0);
     expect(rest.progress).toBe(0);
     expect(rest.flip).toBe(0);
     expect(rest.leg).toBe(0);
   });
 
-  it("leaps to the opposite side with a hop and a full backflip", () => {
-    const midScroll = 2190 + legLength * (ROAM_REST_FRACTION + (1 - ROAM_REST_FRACTION) / 2);
-    const mid = computeRoamPose({ ...input, scrollY: midScroll });
-    expect(mid.x).toBeGreaterThan(input.dock.x);
-    expect(mid.x).toBeLessThanOrEqual(rightX);
-    expect(mid.y).toBeLessThan(highY);
+  it("leaps down the left gutter with a fully visible backflip", () => {
+    const mid = jumpMid(0);
+    expect(mid.x).toBeCloseTo(leftX, 5);
+    expect(mid.y).toBeGreaterThan(highY);
+    expect(mid.y).toBeLessThan(lowY);
     expect(mid.jump).toBeGreaterThan(0.9);
     expect(Math.abs(mid.flip)).toBeCloseTo(Math.PI, 1);
-    expect(mid.side).toBe(1);
+    expect(mid.side).toBe(-1);
   });
 
-  it("alternates left/right and top/bottom perches across legs", () => {
-    const atRest = (leg: number) =>
-      computeRoamPose({ ...input, scrollY: 2190 + legLength * (leg + 0.05) });
+  it("switches sides only while fully hidden past the viewport edge", () => {
+    // Leg 1 dives under the bottom edge; leg 3 soars over the top edge.
+    const bottom = jumpMid(1);
+    expect(bottom.y - radius).toBeGreaterThan(900);
+    expect(bottom.side).toBe(1);
+    const justBefore = computeRoamPose({
+      ...input,
+      scrollY: 2190 + legLength * (1 + ROAM_REST_FRACTION + (1 - ROAM_REST_FRACTION) * 0.5 - 0.001),
+    });
+    expect(justBefore.x).toBeCloseTo(leftX, 5);
+    const justAfter = computeRoamPose({
+      ...input,
+      scrollY: 2190 + legLength * (1 + ROAM_REST_FRACTION + (1 - ROAM_REST_FRACTION) * 0.5 + 0.001),
+    });
+    expect(justAfter.x).toBeCloseTo(rightX, 5);
+    const top = jumpMid(3);
+    expect(top.y + radius).toBeLessThan(0);
+    expect(top.side).toBe(-1);
+  });
+
+  it("alternates gutter perches across the cycle", () => {
     const leg1 = atRest(1);
     const leg2 = atRest(2);
     const leg3 = atRest(3);
     const leg4 = atRest(4);
-    expect(leg1.x).toBeCloseTo(rightX, 5);
-    expect(leg1.y).toBeCloseTo(highY, 5);
-    expect(leg2.x).toBeCloseTo(leftX, 5);
+    expect(leg1.x).toBeCloseTo(leftX, 5);
+    expect(leg1.y).toBeCloseTo(lowY, 5);
+    expect(leg2.x).toBeCloseTo(rightX, 5);
     expect(leg2.y).toBeCloseTo(lowY, 5);
     expect(leg3.x).toBeCloseTo(rightX, 5);
-    expect(leg3.y).toBeCloseTo(lowY, 5);
+    expect(leg3.y).toBeCloseTo(highY, 5);
     expect(leg4.x).toBeCloseTo(leftX, 5);
     expect(leg4.y).toBeCloseTo(highY, 5);
   });
 
-  it("keeps the companion inside the viewport for every scroll position", () => {
-    for (let step = 0; step <= 40; step++) {
-      const pose = computeRoamPose({ ...input, scrollY: 2190 + step * 220 });
-      expect(pose.x).toBeGreaterThanOrEqual(leftX - 0.001);
-      expect(pose.x).toBeLessThanOrEqual(rightX + 0.001);
-      expect(pose.y - input.radius).toBeGreaterThanOrEqual(input.margin - 0.001);
-      expect(pose.y + input.radius).toBeLessThanOrEqual(900 - input.margin + 0.001);
+  it("never crosses the central content column at any scroll position", () => {
+    for (let step = 0; step <= 80; step++) {
+      const pose = computeRoamPose({ ...input, scrollY: 2190 + step * 110 });
+      const inLeftGutter = Math.abs(pose.x - leftX) < 0.001;
+      const inRightGutter = Math.abs(pose.x - rightX) < 0.001;
+      expect(inLeftGutter || inRightGutter).toBe(true);
     }
   });
 });

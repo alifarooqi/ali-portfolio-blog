@@ -626,7 +626,7 @@ export default function FlyingObjectLayer() {
       materials.push(eyeOutlineMat, eyeWhiteMat, eyePupilMat, eyeGlintMat);
 
       const face = new THREE.Group();
-      face.position.set(0, 0.05, 0.78);
+      face.position.set(0, 0.03, 0.78);
       root.add(face);
 
       const eyes: Array<{
@@ -640,36 +640,42 @@ export default function FlyingObjectLayer() {
 
       for (const side of [-1, 1] as const) {
         const eye = new THREE.Group();
-        eye.position.set(side * 0.32, 0, 0);
+        eye.position.set(side * 0.255, 0, 0);
 
         const outline = new THREE.Mesh(eyeDiscGeo, eyeOutlineMat);
-        outline.scale.set(0.285, 0.315, 1);
+        outline.scale.set(0.225, 0.255, 1);
         outline.renderOrder = 10;
 
         const white = new THREE.Mesh(eyeDiscGeo, eyeWhiteMat);
-        white.scale.set(0.245, 0.275, 1);
+        white.scale.set(0.195, 0.225, 1);
         white.position.z = 0.01;
         white.renderOrder = 11;
 
         const pupil = new THREE.Group();
         pupil.position.z = 0.02;
         const pupilMesh = new THREE.Mesh(eyeDiscGeo, eyePupilMat);
-        pupilMesh.scale.set(0.11, 0.12, 1);
+        // Slightly larger pupils relative to the smaller whites keep the
+        // expression bright and playful rather than staring.
+        pupilMesh.scale.set(0.1, 0.112, 1);
         pupilMesh.renderOrder = 12;
         const glint = new THREE.Mesh(eyeDiscGeo, eyeGlintMat);
-        glint.scale.set(0.033, 0.033, 1);
-        glint.position.set(-0.038, 0.042, 0.01);
+        glint.scale.set(0.03, 0.03, 1);
+        glint.position.set(-0.031, 0.036, 0.01);
         glint.renderOrder = 13;
-        pupil.add(pupilMesh, glint);
+        const glintSmall = new THREE.Mesh(eyeDiscGeo, eyeGlintMat);
+        glintSmall.scale.set(0.013, 0.013, 1);
+        glintSmall.position.set(0.03, -0.028, 0.01);
+        glintSmall.renderOrder = 13;
+        pupil.add(pupilMesh, glint, glintSmall);
 
         eye.add(outline, white, pupil);
         face.add(eye);
 
         const brow = new THREE.Mesh(browGeo, eyeOutlineMat);
-        brow.scale.set(0.23, 0.05, 0.02);
-        const browBaseY = 0.45;
-        const browBaseRot = -side * 0.08;
-        brow.position.set(side * 0.32, browBaseY, 0.02);
+        brow.scale.set(0.18, 0.04, 0.02);
+        const browBaseY = 0.32;
+        const browBaseRot = side * 0.1;
+        brow.position.set(side * 0.255, browBaseY, 0.02);
         brow.rotation.z = browBaseRot;
         brow.renderOrder = 14;
         face.add(brow);
@@ -948,9 +954,9 @@ export default function FlyingObjectLayer() {
         const relX = clamp(pointerTargetX - objNdcX, -1.5, 1.5);
         const relY = clamp(pointerTargetY - objNdcY, -1.5, 1.5);
         const lookTargetX =
-          clamp(relX * 0.95 + Math.sin(elapsed * 0.55) * 0.16, -1, 1) * 0.078 +
-          (roam ? roam.side * roam.jump * 0.022 : 0);
-        const lookTargetY = clamp(relY * 0.8 + Math.sin(elapsed * 0.43) * 0.12, -1, 1) * 0.062;
+          clamp(relX * 0.95 + Math.sin(elapsed * 0.55) * 0.16, -1, 1) * 0.06 +
+          (roam ? roam.side * roam.jump * 0.018 : 0);
+        const lookTargetY = clamp(relY * 0.8 + Math.sin(elapsed * 0.43) * 0.12, -1, 1) * 0.05;
         const lookEase = 1 - Math.exp(-dt * 10);
         eyeLookX += (lookTargetX - eyeLookX) * lookEase;
         eyeLookY += (lookTargetY - eyeLookY) * lookEase;

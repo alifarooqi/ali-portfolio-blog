@@ -185,28 +185,32 @@ export const ROAM_REST_FRACTION = 0.32;
 
 /**
  * Pure companion choreography after Projects. Scroll distance is split into
- * legs: each leg rests on a gutter perch, then leaps to the opposite side in
- * a parabolic hop while doing a full backflip. The perch pattern alternates
- * left/right every leg and top/bottom every two legs:
+ * legs: each leg rests on a gutter perch, then leaps. The cycle is:
  *
- *   dock (left-top) → right-top → left-bottom → right-bottom → left-top → …
+ *   left-top → left-bottom  (visible backflip down the left gutter)
+ *   left-bottom → right-bottom (dives under the viewport, flips, re-emerges)
+ *   right-bottom → right-top (visible backflip up the right gutter)
+ *   right-top → left-top (soars over the viewport, flips, re-emerges)
  *
- * Positions always stay inside the viewport margins, so the companion never
- * scrolls away until the reader leaves the home page.
+ * Side switches deliberately route around the outside of the viewport so the
+ * companion never crosses over section copy; gutters stay clear of the
+ * centred content. Positions never scroll away until the reader leaves the
+ * home route.
  */
 export function computeRoamPose(input: RoamInput): RoamState {
   const { scrollY, roamStart, viewportW, viewportH, dock, radius, margin } = input;
   const legLength = Math.max(320, input.legLength ?? viewportH * 1.45);
   const leftX = radius + margin;
   const rightX = Math.max(leftX, viewportW - radius - margin);
-  const highY = radius + margin + viewportH * 0.06;
-  const lowY = Math.max(highY, viewportH - radius - margin - viewportH * 0.06);
+  const highY = radius + margin;
+  const lowY = Math.max(highY, viewportH - radius - margin);
 
   const perch = (slot: number): { x: number; y: number } => {
-    const side = slot % 2 === 0 ? -1 : 1;
-    const low = ((slot % 4) + 4) % 4 >= 2;
+    const phase = ((slot % 4) + 4) % 4;
+    const left = phase < 2;
+    const low = phase === 1 || phase === 2;
     return {
-      x: side === -1 ? leftX : rightX,
+      x: left ? leftX : rightX,
       y: low ? lowY : highY,
     };
   };
@@ -219,16 +223,24 @@ export function computeRoamPose(input: RoamInput): RoamState {
   const from = leg === 0 ? dock : perch(leg);
   const to = perch(leg + 1);
 
-  const x = lerp(from.x, to.x, eased);
-  const rawY = lerp(from.y, to.y, eased);
-  // Keep the upward arc inside the top margin: lift only as much as the
-  // current interpolated height allows above the object's top edge.
-  const headroom = Math.max(0, rawY - (radius + margin));
-  const lift = Math.min(viewportH * 0.075, headroom) * Math.sin(Math.PI * u);
-  const y = rawY - lift;
-  const jump = u <= 0 || u >= 1 ? 0 : Math.sin(Math.PI * u);
-  // Backflip direction matches travel: rightward = counter-clockwise.
-  const flipDir = to.x >= from.x ? 1 : -1;
+  const arc = Math.sin(Math.PI * u);
+  const crossing = Math.abs(from.y - to.y) < 0.5;
+  let x: number;
+  let y: number;
+
+  if (crossing) {
+    // Swap sides only while fully hidden past the top/bottom edge.
+    x = u < 0.5 ? from.x : to.x;
+    const dive = 2 * (radius + margin) + 6;
+    const direction = from.y > viewportH * 0.5 ? 1 : -1;
+    y = lerp(from.y, to.y, eased) + direction * dive * arc;
+  } else {
+    x = lerp(from.x, to.x, eased);
+    y = lerp(from.y, to.y, eased);
+  }
+
+  const jump = u <= 0 || u >= 1 ? 0 : arc;
+  const flipDir = leg % 2 === 0 ? 1 : -1;
   const flip = flipDir * Math.PI * 2 * easeInOutCubic(u);
 
   return {
@@ -237,7 +249,7 @@ export function computeRoamPose(input: RoamInput): RoamState {
     jump,
     progress: eased,
     flip,
-    side: to.x >= from.x ? 1 : -1,
+    side: to.x >= viewportW * 0.5 ? 1 : -1,
     leg,
   };
 }
