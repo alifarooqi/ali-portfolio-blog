@@ -42,6 +42,7 @@ export async function generateMetadata({ params }: Props) {
   return {
     title,
     description,
+    alternates: { canonical: `/blog/${post.slug}` },
     openGraph: {
       title,
       description,
@@ -71,6 +72,12 @@ async function Blog({ params }: Props) {
     notFound();
   }
 
+  const postUrl = `${baseUrl}/blog/${post.slug}`;
+  const postImage = post.image
+    ? new URL(post.image, baseUrl).toString()
+    : `${baseUrl}/og?title=${encodeURIComponent(post.title ?? `Blog | ${CommonConfig.name}`)}`;
+  const personId = `${baseUrl}/#person`;
+
   return (
     <section className="blog-post-section" data-accent-slot={postAccentSlot(post.slug ?? slug)}>
       <BlogNebulaAccent initialSlot={postAccentSlot(post.slug ?? slug)} />
@@ -81,17 +88,30 @@ async function Blog({ params }: Props) {
           __html: JSON.stringify({
             "@context": "https://schema.org",
             "@type": "BlogPosting",
+            mainEntityOfPage: { "@type": "WebPage", "@id": postUrl },
             headline: post.title,
             datePublished: post.date,
             dateModified: post.date,
             description: post.subtitle,
-            image:
-              post.image ??
-              `${baseUrl}/og?title=${encodeURIComponent(post.title ?? `Blog | ${CommonConfig.name}`)}`,
-            url: `${baseUrl}/blog/${post.slug}`,
+            image: [postImage],
+            url: postUrl,
+            inLanguage: "en",
             author: {
               "@type": "Person",
+              "@id": personId,
               name: CommonConfig.name,
+              url: baseUrl,
+            },
+            publisher: {
+              "@type": "Person",
+              "@id": personId,
+              name: CommonConfig.name,
+              url: baseUrl,
+            },
+            isPartOf: {
+              "@type": "Blog",
+              "@id": `${baseUrl}/blog`,
+              name: `${CommonConfig.name} Blog`,
             },
           }),
         }}

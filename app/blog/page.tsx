@@ -1,11 +1,14 @@
+import type { Metadata } from "next";
 import { getMediumPosts } from "@/lib/medium";
+import CommonConfig from "@/app/config/CommonConfig";
 import Breadcrumb from "@/app/components/Breadcrumb/Breadcrumb";
 import BlogList from "./BlogList";
 import "./style.scss";
 
-export const metadata = {
+export const metadata: Metadata = {
   title: "Blog",
-  description: "Read my blog.",
+  description: `Essays by ${CommonConfig.name} on cloud infrastructure in China, AI agents, developer tooling, and building high-performance web apps.`,
+  alternates: { canonical: "/blog" },
 };
 
 // Fully static at build: the committed snapshot is baked into each deployment,
