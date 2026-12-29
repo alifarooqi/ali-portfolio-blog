@@ -45,7 +45,10 @@
 // review. The active card stays centred until its step ends, then the next
 // card slides in — a three-slide snap feel without hijacking native scroll.
 .reviews-grid--staged {
-  height: calc((var(--review-count, 1) + 1) * 100svh);
+  // Small scroll step per review (about 1/3 of the viewport) so a little
+  // wheel/trackpad nudge advances to the next pinned slide.
+  --review-step: clamp(14rem, 32svh, 20rem);
+  height: calc(100svh + var(--review-count, 1) * var(--review-step));
 
   .reviews-stage {
     position: sticky;
@@ -64,14 +67,18 @@
   }
 
   .reviews-steps {
-    display: grid;
+    display: flex;
+    flex-direction: column;
     position: absolute;
     left: 0;
     right: 0;
     top: 50svh;
-    height: calc(var(--review-count, 1) * 100svh);
-    grid-template-rows: repeat(var(--review-count, 1), 1fr);
     pointer-events: none;
+  }
+
+  .reviews-step {
+    flex: 0 0 var(--review-step);
+    height: var(--review-step);
   }
 }
 
