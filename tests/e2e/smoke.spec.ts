@@ -241,10 +241,14 @@ test.describe("smoke", () => {
 
     const railDots = page.locator(".reviews-rail__dot");
     const cells = page.locator(".reviews-grid__cell");
+    const grid = page.locator(".reviews-grid");
     const count = await cells.count();
     expect(count).toBeGreaterThan(1);
     await expect(railDots).toHaveCount(count);
     await expect(page.locator(".reviews-rail")).toBeVisible();
+    // Desktop fits every card, so reviews are pinned full-viewport slides.
+    await expect(grid).toHaveClass(/reviews-grid--staged/);
+    await expect(page.locator(".reviews-step")).toHaveCount(count);
 
     // Only the active review is visible at a time; initially that is the first.
     const initialVisibility = await page.evaluate(() => {
@@ -268,11 +272,17 @@ test.describe("smoke", () => {
     expect(new Set(accents.map((pair) => pair.cell)).size).toBe(accents.length);
 
     const last = count - 1;
-    await page.evaluate((index) => {
-      const cell = document.querySelectorAll(".reviews-grid__cell")[index];
-      const rect = cell.getBoundingClientRect();
-      window.scrollTo(0, rect.top + window.scrollY + rect.height / 2 - window.innerHeight / 2);
-    }, last);
+    const scrollStepToCenter = async (index: number) => {
+      await page.evaluate((idx) => {
+        const step = document.querySelectorAll(".reviews-step")[idx];
+        const rect = step.getBoundingClientRect();
+        window.scrollTo(
+          0,
+          rect.top + window.scrollY + rect.height / 2 - window.innerHeight / 2
+        );
+      }, index);
+    };
+    await scrollStepToCenter(last);
     await expect
       .poll(() =>
         page.evaluate(
@@ -292,20 +302,19 @@ test.describe("smoke", () => {
       )
       .toBe(true);
 
-    // Edge reviews highlight as soon as the reading line enters their card,
-    // not only once their centre is close — even for the longest/shortest
-    // cards. Check the last card near its top edge and the first near its
-    // bottom edge (scrolling upward).
-    const cardBounds = await page.evaluate(() =>
-      [...document.querySelectorAll(".reviews-grid__cell")].map((cell) => {
-        const rect = cell.getBoundingClientRect();
+    // Edge slides highlight as soon as the reading line enters their step,
+    // not only once their centre is close. Check the last slide near its top
+    // edge and the first near its bottom edge (scrolling upward).
+    const stepBounds = await page.evaluate(() =>
+      [...document.querySelectorAll(".reviews-step")].map((step) => {
+        const rect = step.getBoundingClientRect();
         return { top: rect.top + window.scrollY, bottom: rect.bottom + window.scrollY };
       })
     );
     await page.evaluate((bounds) => {
       const line = window.innerHeight * 0.5;
       window.scrollTo(0, bounds.top + 6 - line);
-    }, cardBounds[last]);
+    }, stepBounds[last]);
     await expect
       .poll(() =>
         page.evaluate((index) =>
@@ -320,7 +329,7 @@ test.describe("smoke", () => {
     await page.evaluate((bounds) => {
       const line = window.innerHeight * 0.5;
       window.scrollTo(0, bounds.bottom - 6 - line);
-    }, cardBounds[0]);
+    }, stepBounds[0]);
     await expect
       .poll(() =>
         page.evaluate(() => ({
@@ -370,6 +379,9 @@ test.describe("smoke", () => {
     await page.goto("/");
 
     await expect(page.locator(".reviews-rail")).toBeHidden();
+    // On a narrow/short viewport the tallest review can exceed the viewport,
+    // so the section keeps the normal-flow single-card fallback there.
+    await expect(page.locator(".reviews-grid")).not.toHaveClass(/reviews-grid--staged/);
     const info = await page.evaluate(() => {
       const cells = [...document.querySelectorAll(".reviews-grid__cell")];
       return {
@@ -390,6 +402,23 @@ test.describe("smoke", () => {
     expect(info.opacity.slice(1).every((value) => value === 0)).toBe(true);
     // No desktop scroll-depth animation on mobile.
     expect(info.depthAnimation).toBe("none");
+  });
+
+  test("reviews fall back to normal flow when the tallest card exceeds the viewport", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 360, height: 640 });
+    await page.goto("/");
+
+    const grid = page.locator(".reviews-grid");
+    await expect(grid).not.toHaveClass(/reviews-grid--staged/);
+    // Normal-flow mode still shows only the first review initially.
+    const visibility = await page.evaluate(() => {
+      const cells = [...document.querySelectorAll(".reviews-grid__cell")];
+      return cells.map((cell) => Number(getComputedStyle(cell).opacity));
+    });
+    expect(visibility[0]).toBe(1);
+    expect(visibility.slice(1).every((value) => value === 0)).toBe(true);
   });
 
   test("blog index lists posts and links to a post page", async ({ page }) => {

@@ -20,15 +20,59 @@
 }
 
 .reviews-grid {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 1rem;
+  position: relative;
   width: 100%;
   // Single column across all viewports — testimonials read best as a
   // vertical narrative, not side-by-side. Multiple columns made the cards
   // fight for attention and squeezed the quote text.
   max-width: 760px;
   margin: 0 auto;
+}
+
+.reviews-stage {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 1rem;
+}
+
+.reviews-steps {
+  display: none;
+}
+
+// Staged slide mode (enabled by ReviewSection only when every card fits the
+// viewport): a full-height sticky stage pins the active card in the viewport
+// while the invisible step rows act as one full-viewport scroll stop per
+// review. The active card stays centred until its step ends, then the next
+// card slides in — a three-slide snap feel without hijacking native scroll.
+.reviews-grid--staged {
+  height: calc((var(--review-count, 1) + 1) * 100svh);
+
+  .reviews-stage {
+    position: sticky;
+    top: 0;
+    height: 100svh;
+    grid-template-columns: 1fr;
+    gap: 0;
+    place-items: center;
+  }
+
+  .reviews-grid__cell {
+    grid-area: 1 / 1;
+    width: 100%;
+    align-self: center;
+    justify-self: stretch;
+  }
+
+  .reviews-steps {
+    display: grid;
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 50svh;
+    height: calc(var(--review-count, 1) * 100svh);
+    grid-template-rows: repeat(var(--review-count, 1), 1fr);
+    pointer-events: none;
+  }
 }
 
 // Only the active review is visible. Inactive cards keep their layout space
@@ -246,7 +290,7 @@
 
 // Tablet+: widen the reading measure slightly.
 @media (min-width: 768px) {
-  .reviews-grid {
+  .reviews-stage {
     gap: 1.25rem;
   }
 }

@@ -121,7 +121,9 @@ function ReviewerRail({ reviews, activeIndex, theme, onSelect }: ReviewerRailPro
 
 const ReviewSection = forwardRef<HTMLDivElement>((_, ref) => {
   const [activeIndex, setActiveIndex] = useState(0);
+  const [stageFits, setStageFits] = useState(false);
   const cellRefs = useRef<Array<HTMLDivElement | null>>([]);
+  const stepRefs = useRef<Array<HTMLDivElement | null>>([]);
   const lockUntilRef = useRef(0);
   const lockTimeoutRef = useRef<number | null>(null);
   const isDark = useIsDarkMode();
@@ -137,18 +139,54 @@ const ReviewSection = forwardRef<HTMLDivElement>((_, ref) => {
     []
   );
 
-  // The review card that contains the viewport reading line. Using
+  // A pinned full-viewport slide stage feels much nicer than cards drifting
+  // past, but only works when every card fits inside the viewport. Measure the
+  // tallest card (review lengths vary a lot) and opt into staged slides only
+  // when it fits with breathing room; otherwise keep the normal-flow fallback
+  // so long reviews remain fully readable on short/narrow screens.
+  useEffect(() => {
+    let frame = 0;
+    const measure = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        let tallest = 0;
+        for (const cell of cellRefs.current) {
+          if (!cell) continue;
+          const card = cell.querySelector<HTMLElement>(".review-card");
+          if (card) tallest = Math.max(tallest, card.offsetHeight);
+        }
+        if (tallest === 0) return;
+        const next = tallest + 40 <= window.innerHeight;
+        setStageFits((previous) => (previous === next ? previous : next));
+      });
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    let observer: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== "undefined") {
+      observer = new ResizeObserver(measure);
+      for (const cell of cellRefs.current) if (cell) observer.observe(cell);
+    }
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("resize", measure);
+      observer?.disconnect();
+    };
+  }, [count]);
+
+  // The review card/slide that contains the viewport reading line. Using
   // containment (not nearest-centre) keeps short cards and the first/last
   // cards highlighted for their whole travel, even though the reviews have
-  // very different heights. In a gap between cards, keep the previous state.
+  // very different heights. In staged mode the invisible step rows drive the
+  // same calculation, one full-viewport slide at a time.
   const pickActiveIndex = useCallback((): number | null => {
     const readingLine = window.innerHeight * 0.5;
-    const cells = cellRefs.current;
+    const elements = stageFits ? stepRefs.current : cellRefs.current;
     let containing: number | null = null;
 
-    cells.forEach((cell, index) => {
-      if (!cell) return;
-      const rect = cell.getBoundingClientRect();
+    elements.forEach((element, index) => {
+      if (!element) return;
+      const rect = element.getBoundingClientRect();
       if (rect.top <= readingLine && rect.bottom > readingLine) containing = index;
     });
     if (containing !== null) return containing;
@@ -156,17 +194,21 @@ const ReviewSection = forwardRef<HTMLDivElement>((_, ref) => {
     // Clamp at the section edges so scrolling up/down past the first or last
     // card keeps that edge review highlighted instead of waiting until its
     // centre reaches the reading line.
-    const firstCell = cells[0];
-    const lastCell = cells[cells.length - 1];
-    if (firstCell && readingLine < firstCell.getBoundingClientRect().top) return 0;
-    if (lastCell && readingLine >= lastCell.getBoundingClientRect().bottom) return cells.length - 1;
+    const firstElement = elements[0];
+    const lastElement = elements[elements.length - 1];
+    if (firstElement && readingLine < firstElement.getBoundingClientRect().top) return 0;
+    if (lastElement && readingLine >= lastElement.getBoundingClientRect().bottom) {
+      return elements.length - 1;
+    }
     return null;
-  }, []);
+  }, [stageFits]);
 
   useEffect(() => {
     if (typeof IntersectionObserver === "undefined") return;
-    const cells = cellRefs.current.filter((cell): cell is HTMLDivElement => cell !== null);
-    if (cells.length === 0) return;
+    const elements = (stageFits ? stepRefs.current : cellRefs.current).filter(
+      (element): element is HTMLDivElement => element !== null
+    );
+    if (elements.length === 0) return;
 
     const updateFromLayout = () => {
       if (performance.now() < lockUntilRef.current) return;
@@ -178,16 +220,16 @@ const ReviewSection = forwardRef<HTMLDivElement>((_, ref) => {
       rootMargin: ACTIVE_MARGIN,
       threshold: 0,
     });
-    cells.forEach((cell) => observer.observe(cell));
+    elements.forEach((element) => observer.observe(element));
 
     updateFromLayout();
     return () => observer.disconnect();
-  }, [count, pickActiveIndex]);
+  }, [count, pickActiveIndex, stageFits]);
 
   const handleSelect = useCallback(
     (index: number) => {
-      const cell = cellRefs.current[index];
-      if (!cell) return;
+      const target = stageFits ? stepRefs.current[index] : cellRefs.current[index];
+      if (!target) return;
 
       setActiveIndex(index);
       playSound("select");
@@ -200,9 +242,9 @@ const ReviewSection = forwardRef<HTMLDivElement>((_, ref) => {
         if (next !== null) setActiveIndex(next);
       }, RAIL_SCROLL_LOCK_MS);
 
-      scrollToElementCentered(cell);
+      scrollToElementCentered(target);
     },
-    [pickActiveIndex]
+    [pickActiveIndex, stageFits]
   );
 
   return (
@@ -224,34 +266,51 @@ const ReviewSection = forwardRef<HTMLDivElement>((_, ref) => {
       <h3 className="reviews-intro">
         <MessageSquareQuote /> What do others say?
       </h3>
-      <div className="reviews-grid">
-        {reviews.map((review, i) => {
-          const isActive = i === activeIndex;
-          return (
-            <div
-              key={review.reviewer.name}
-              ref={(node) => {
-                cellRefs.current[i] = node;
-              }}
-              id={`review-${i + 1}`}
-              className={clsx(
-                "reviews-grid__cell",
-                isActive ? "is-active" : i < activeIndex ? "is-past" : "is-upcoming"
-              )}
-              data-review-index={i}
-              data-accent-slot={normalizeAccentSlot(i)}
-              style={accentStyle(accentHex(theme, i))}
-            >
-              <div className="review-card-reveal">
-                <MotionDiv variants={zoomIn} delay={i * 0.12}>
-                  <div className="review-card-lift">
-                    <ReviewCard review={review} />
-                  </div>
-                </MotionDiv>
+      <div
+        className={clsx("reviews-grid", stageFits && "reviews-grid--staged")}
+        style={{ "--review-count": count } as CSSProperties}
+      >
+        <div className="reviews-stage">
+          {reviews.map((review, i) => {
+            const isActive = i === activeIndex;
+            return (
+              <div
+                key={review.reviewer.name}
+                ref={(node) => {
+                  cellRefs.current[i] = node;
+                }}
+                id={`review-${i + 1}`}
+                className={clsx(
+                  "reviews-grid__cell",
+                  isActive ? "is-active" : i < activeIndex ? "is-past" : "is-upcoming"
+                )}
+                data-review-index={i}
+                data-accent-slot={normalizeAccentSlot(i)}
+                style={accentStyle(accentHex(theme, i))}
+              >
+                <div className="review-card-reveal">
+                  <MotionDiv variants={zoomIn} delay={i * 0.12}>
+                    <div className="review-card-lift">
+                      <ReviewCard review={review} />
+                    </div>
+                  </MotionDiv>
+                </div>
               </div>
-            </div>
-          );
-        })}
+            );
+          })}
+        </div>
+        <div className="reviews-steps" aria-hidden="true">
+          {reviews.map((_, i) => (
+            <div
+              key={i}
+              ref={(node) => {
+                stepRefs.current[i] = node;
+              }}
+              className="reviews-step"
+              data-review-step={i}
+            />
+          ))}
+        </div>
       </div>
     </Section>
   );
