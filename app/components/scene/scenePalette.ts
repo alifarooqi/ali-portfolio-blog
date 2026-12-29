@@ -12,11 +12,12 @@
  * Three converts them to linear working space, and `hexToRgb` converts them
  * for the raw shader.
  *
- * Project accents are generated at runtime from the project count: each
- * project gets an evenly spaced hue around the OKLCH colour wheel (starting at
- * the brand blue), so a list of any length keeps changing colour and loops
- * after `min(count, ACCENT_MAX_CYCLE)` projects. Both light and dark accents
- * use the same hue progression with theme-specific lightness/chroma.
+ * Accents share one 12-slot OKLCH wheel (30° apart, starting at the brand
+ * blue): Blogs hash a post slug into a slot, while Projects and Experience
+ * walk the same sequence in list order, looping every 12 entries. Both light
+ * and dark accents use the same hue progression with theme-specific
+ * lightness/chroma so DOM accents, the flying core and the ambient shader
+ * stay in sync.
  */
 
 export type Rgb = [number, number, number];
@@ -78,16 +79,22 @@ export const SCENE_PALETTE: { light: ScenePalette; dark: ScenePalette } = {
 };
 
 /**
- * Hue of project 0 in OKLCH degrees — aligned with the brand blue
- * (#2563eb / #7fb2ff). Every next project advances around the colour wheel.
+ * Hue of slot 0 in OKLCH degrees — aligned with the brand blue
+ * (#2563eb / #7fb2ff). Every next slot advances around the colour wheel.
  */
 const ACCENT_BASE_HUE = 258;
 
 /**
- * Above this many projects the hue cycle repeats instead of packing hues too
- * tightly together: 12 slots × 30° = one full turn, then loop back to blue.
+ * Shared accent wheel length: 12 slots × 30° = one full turn, then loop back
+ * to blue. Blogs hash into it; Projects and Experience index it in order.
  */
 export const ACCENT_MAX_CYCLE = 12;
+
+/** Wrap any integer into a stable 0..ACCENT_MAX_CYCLE-1 wheel slot. */
+export function normalizeAccentSlot(slot: number): number {
+  const safe = Number.isFinite(slot) ? Math.trunc(slot) : 0;
+  return ((safe % ACCENT_MAX_CYCLE) + ACCENT_MAX_CYCLE) % ACCENT_MAX_CYCLE;
+}
 
 /** Convert an OKLCH colour to a clamped sRGB hex string. */
 function oklchToHex(lightness: number, chroma: number, hueDegrees: number): string {
@@ -120,20 +127,14 @@ function oklchToHex(lightness: number, chroma: number, hueDegrees: number): stri
 }
 
 /**
- * Runtime accent for project `index` out of `projectCount` projects.
- *
- * Hue slots are spread evenly around the OKLCH wheel for the current project
- * count (6 projects → 60° apart, 9 → 40° apart, 12+ → 30° apart), starting at
- * brand blue. The cycle loops after `min(projectCount, ACCENT_MAX_CYCLE)`
- * projects, so arbitrary-length lists keep cycling colours. Pass `count = 1`
- * to get the resting/brand accent (project 0).
+ * Accent hex for any wheel slot (blogs hash a slug into a slot; Projects and
+ * Experience pass their list index). Slot 0 is the brand blue and the wheel
+ * loops every `ACCENT_MAX_CYCLE` slots, so arbitrarily long lists keep cycling
+ * the same sequence.
  */
-export function projectAccentHex(theme: SceneTheme, index: number, projectCount = 1): string {
-  const safeCount = Number.isFinite(projectCount) ? Math.max(1, Math.trunc(projectCount)) : 1;
-  const cycle = Math.min(safeCount, ACCENT_MAX_CYCLE);
-  const safeIndex = Number.isFinite(index) ? Math.max(0, Math.trunc(index)) : 0;
-  const slot = ((safeIndex % cycle) + cycle) % cycle;
-  const hue = (ACCENT_BASE_HUE + slot * (360 / cycle)) % 360;
+export function accentHex(theme: SceneTheme, slot: number): string {
+  const safeSlot = normalizeAccentSlot(slot);
+  const hue = (ACCENT_BASE_HUE + safeSlot * (360 / ACCENT_MAX_CYCLE)) % 360;
 
   // OKLCH keeps every hue at a similar perceptual lightness; the dark theme
   // steps up in lightness and down in chroma so the accents glow instead of

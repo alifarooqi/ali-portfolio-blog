@@ -38,6 +38,21 @@
       display: flex;
       align-items: center;
 
+      .section-header-inner {
+        display: inline-flex;
+        align-items: center;
+      }
+
+      // Sticky headers wrap the h2 in a column without interactive siblings
+      // inside the heading; reset the h2 to inherit the column's typography.
+      .section-header-title {
+        display: flex;
+        align-items: center;
+        margin: 0;
+        font: inherit;
+        letter-spacing: inherit;
+      }
+
       .section-header-icon {
         padding: 0.625rem;
         padding-left: 0;
@@ -124,6 +139,34 @@
         }
       }
     }
+  }
+}
+
+// Shared desktop scrollytelling header: keep the section label pinned at the
+// viewport midpoint while the content column scrolls in normal flow. Used by
+// Experience and Reviews (and opt-in for any section via the Section
+// `stickyHeader` prop). Sticky is desktop-only so phone/tablet scrolling stays
+// simple and native.
+@media screen and (min-width: 1024px) {
+  .section-wrapper .section.section-sticky-header {
+    .section-header {
+      align-items: flex-start;
+
+      .section-header-inner {
+        position: sticky;
+        top: 50svh;
+        translate: 0 -50%;
+      }
+    }
+  }
+}
+
+// Mid-desktop (1024–1279px): the fixed radial Menu button sits in the left
+// gutter; extra inline padding keeps both sticky layouts clear of it, matching
+// the Projects section's mid-desktop spacing.
+@media screen and (min-width: 1024px) and (max-width: 1279px) {
+  .section-wrapper .section.section-sticky-header {
+    padding-inline: 6rem;
   }
 }
 

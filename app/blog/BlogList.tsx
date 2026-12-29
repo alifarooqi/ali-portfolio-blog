@@ -15,7 +15,7 @@ import { AnimatePresence, motion, type Transition } from "motion/react";
 
 import { getIcon } from "@/app/components/icons/Icons";
 import { useIsDarkMode } from "@/app/components/Menu/useIsDarkMode";
-import { ACCENT_MAX_CYCLE, projectAccentHex } from "@/app/components/scene/scenePalette";
+import { accentHex } from "@/app/components/scene/scenePalette";
 import { setAmbientAccentSlot } from "@/app/components/scene/sceneState";
 import { playSound } from "@/lib/sound";
 import { scrollToElementCentered } from "@/lib/scrollToSection";
@@ -113,8 +113,7 @@ export default function BlogList({ posts }: { posts: MediumPost[] }) {
 
   const postSlot = useCallback((post: MediumPost) => postAccentSlot(post.slug ?? ""), []);
   const postAccent = useCallback(
-    (post: MediumPost) =>
-      projectAccentHex(isDark ? "dark" : "light", postSlot(post), ACCENT_MAX_CYCLE),
+    (post: MediumPost) => accentHex(isDark ? "dark" : "light", postSlot(post)),
     [isDark, postSlot]
   );
 

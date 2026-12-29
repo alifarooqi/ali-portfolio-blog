@@ -2,20 +2,9 @@
 
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import type * as ThreeTypes from "three";
-import { clamp, computeFlight, type FlightPhase } from "./flyPath";
-import {
-  SCENE_PALETTE,
-  hexToRgb,
-  projectAccentHex,
-  type Rgb,
-  type ScenePalette,
-} from "./scenePalette";
-import {
-  getActiveProjectIndex,
-  getProjectCount,
-  resetSceneVisual,
-  sceneVisual,
-} from "./sceneState";
+import { clamp, computeFlight, computeRoamPose, getFlightWindows, type FlightPhase } from "./flyPath";
+import { accentHex, SCENE_PALETTE, hexToRgb, type Rgb, type ScenePalette } from "./scenePalette";
+import { getActiveProjectIndex, resetSceneVisual, sceneVisual } from "./sceneState";
 import "./FlyingObjectLayer.scss";
 
 /**
@@ -23,10 +12,13 @@ import "./FlyingObjectLayer.scss";
  *
  * A faceted low-poly core sits inside a sparse icosahedral synapse cage
  * (glowing nodes + hairline links with travelling pulses), circled by two
- * broken signal arcs with end tips. Active-project accents colour the core
- * rim, cage nodes/edges, arcs, halo and the background constellation's
- * accent. The object travels hero → Projects dock → fades into the shader;
- * trajectory math lives in `flyPath.ts`.
+ * broken signal arcs with end tips. It has big cartoon eyes and brows (Clippy
+ * style) that blink and follow the cursor. Active-project accents colour the
+ * core rim, cage nodes/edges, arcs, halo and the background constellation's
+ * accent. The object travels hero → Projects dock → then stays around as a
+ * little companion, hopping left/right between gutter perches and
+ * backflipping across the page while you scroll. Trajectory math lives in
+ * `flyPath.ts`.
  *
  * Progressive enhancement:
  *   - Mounts only on fine-pointer, ≥1024px viewports with no reduced-motion
@@ -268,6 +260,49 @@ const HALO_FRAGMENT = /* glsl */ `
   }
 `;
 
+// Magic poof particles: soft expanding smoke puffs and additive sparkles.
+// Each burst is a unit-direction point cloud expanded in the vertex shader
+// by a single `uProgress` uniform, so triggering is cheap and continuous.
+const PUFF_VERTEX = /* glsl */ `
+  attribute float aSeed;
+  uniform float uProgress;
+  uniform float uPointSize;
+  uniform float uSpread;
+  varying float vFade;
+
+  void main() {
+    float p = clamp(uProgress, 0.0, 1.0);
+    float grow = 1.0 - pow(1.0 - p, 2.2);
+    vec3 dir = normalize(position + vec3(0.0, 0.0001, 0.0));
+    float radius = (0.35 + 0.65 * aSeed) * uSpread * grow;
+    vec3 pos = dir * radius;
+    pos.y += grow * uSpread * (0.2 + 0.3 * aSeed);
+    vec4 mv = modelViewMatrix * vec4(pos, 1.0);
+    gl_PointSize = uPointSize * (0.4 + 0.75 * aSeed) * (0.45 + 0.9 * grow);
+    vFade = (1.0 - p) * (0.55 + 0.45 * aSeed);
+    gl_Position = projectionMatrix * mv;
+  }
+`;
+
+const PUFF_FRAGMENT = /* glsl */ `
+  uniform vec3 uColor;
+  uniform float uOpacity;
+  varying float vFade;
+
+  void main() {
+    vec2 p = gl_PointCoord - 0.5;
+    float d = length(p) * 2.0;
+    float soft = pow(smoothstep(1.0, 0.05, d), 1.6);
+    gl_FragColor = vec4(uColor, soft * vFade * uOpacity);
+    #include <colorspace_fragment>
+  }
+`;
+
+function smoothstep(edge0: number, edge1: number, value: number): number {
+  const t = clamp((value - edge0) / Math.max(0.0001, edge1 - edge0), 0, 1);
+  return t * t * (3 - 2 * t);
+}
+
 function fract(value: number): number {
   return value - Math.floor(value);
 }
@@ -338,9 +373,8 @@ export default function FlyingObjectLayer() {
         isDark ? SCENE_PALETTE.dark : SCENE_PALETTE.light;
       const initialTheme = document.documentElement.classList.contains("dark") ? "dark" : "light";
       let palette = paletteFor(initialTheme === "dark");
-      // Project accents are generated at runtime from the project count, so
-      // any list length gets its own evenly spaced hue progression.
-      const initialAccent = projectAccentHex(initialTheme, 0, 1);
+      // Shared accent wheel: project 0 sits on the brand blue.
+      const initialAccent = accentHex(initialTheme, 0);
       const accentRgb: Rgb = hexToRgb(initialAccent);
 
       const currentAccent = new THREE.Color(initialAccent);
@@ -592,22 +626,256 @@ export default function FlyingObjectLayer() {
       const halo = new THREE.Mesh(haloGeo, haloMat);
       haloScene.add(halo);
 
+      // --- Cartoon face: big Clippy-like eyes and brows sitting in front of
+      // the core. Unlit discs are drawn after the core/arcs so the expression
+      // always reads cleanly; the whole face group is a child of root so it
+      // spins and tumbles with the body during backflips.
+      const eyeDiscGeo = new THREE.CircleGeometry(1, 32);
+      const browGeo = new THREE.BoxGeometry(1, 1, 1);
+      geometries.push(eyeDiscGeo, browGeo);
+
+      const eyeOutlineMat = new THREE.MeshBasicMaterial({
+        color: 0x0b1220,
+        transparent: true,
+        depthTest: false,
+        depthWrite: false,
+        toneMapped: false,
+        side: THREE.DoubleSide,
+      });
+      const eyeWhiteMat = new THREE.MeshBasicMaterial({
+        color: 0xf8fbff,
+        transparent: true,
+        depthTest: false,
+        depthWrite: false,
+        toneMapped: false,
+        side: THREE.DoubleSide,
+      });
+      const eyePupilMat = new THREE.MeshBasicMaterial({
+        color: 0x0b1220,
+        transparent: true,
+        depthTest: false,
+        depthWrite: false,
+        toneMapped: false,
+        side: THREE.DoubleSide,
+      });
+      const eyeGlintMat = new THREE.MeshBasicMaterial({
+        color: 0xffffff,
+        transparent: true,
+        depthTest: false,
+        depthWrite: false,
+        toneMapped: false,
+        side: THREE.DoubleSide,
+      });
+      materials.push(eyeOutlineMat, eyeWhiteMat, eyePupilMat, eyeGlintMat);
+
+      const face = new THREE.Group();
+      face.position.set(0, 0.03, 0.78);
+      root.add(face);
+
+      const eyes: Array<{
+        eye: ThreeTypes.Group;
+        pupil: ThreeTypes.Group;
+        brow: ThreeTypes.Mesh;
+        side: -1 | 1;
+        browBaseY: number;
+        browBaseRot: number;
+      }> = [];
+
+      for (const side of [-1, 1] as const) {
+        const eye = new THREE.Group();
+        eye.position.set(side * 0.255, 0, 0);
+
+        const outline = new THREE.Mesh(eyeDiscGeo, eyeOutlineMat);
+        outline.scale.set(0.225, 0.255, 1);
+        outline.renderOrder = 10;
+
+        const white = new THREE.Mesh(eyeDiscGeo, eyeWhiteMat);
+        white.scale.set(0.195, 0.225, 1);
+        white.position.z = 0.01;
+        white.renderOrder = 11;
+
+        const pupil = new THREE.Group();
+        pupil.position.z = 0.02;
+        const pupilMesh = new THREE.Mesh(eyeDiscGeo, eyePupilMat);
+        // Slightly larger pupils relative to the smaller whites keep the
+        // expression bright and playful rather than staring.
+        pupilMesh.scale.set(0.1, 0.112, 1);
+        pupilMesh.renderOrder = 12;
+        const glint = new THREE.Mesh(eyeDiscGeo, eyeGlintMat);
+        glint.scale.set(0.03, 0.03, 1);
+        glint.position.set(-0.031, 0.036, 0.01);
+        glint.renderOrder = 13;
+        const glintSmall = new THREE.Mesh(eyeDiscGeo, eyeGlintMat);
+        glintSmall.scale.set(0.013, 0.013, 1);
+        glintSmall.position.set(0.03, -0.028, 0.01);
+        glintSmall.renderOrder = 13;
+        pupil.add(pupilMesh, glint, glintSmall);
+
+        eye.add(outline, white, pupil);
+        face.add(eye);
+
+        const brow = new THREE.Mesh(browGeo, eyeOutlineMat);
+        brow.scale.set(0.18, 0.04, 0.02);
+        const browBaseY = 0.32;
+        const browBaseRot = side * 0.1;
+        brow.position.set(side * 0.255, browBaseY, 0.02);
+        brow.rotation.z = browBaseRot;
+        brow.renderOrder = 14;
+        face.add(brow);
+
+        eyes.push({ eye, pupil, brow, side, browBaseY, browBaseRot });
+      }
+
+      // --- Magic wand shown briefly on each side-wrap leg. It floats beside
+      // the core and waves; the star tip takes the active accent colour.
+      const wandStickGeo = new THREE.CylinderGeometry(0.038, 0.052, 0.82, 8);
+      const wandTipGeo = new THREE.OctahedronGeometry(0.16, 0);
+      geometries.push(wandStickGeo, wandTipGeo);
+      const wandStickMat = new THREE.MeshBasicMaterial({
+        color: new THREE.Color(palette.objectArc),
+        transparent: true,
+        opacity: 0,
+        depthTest: false,
+        depthWrite: false,
+        toneMapped: false,
+      });
+      const wandTipMat = new THREE.MeshBasicMaterial({
+        color: currentAccent.clone(),
+        transparent: true,
+        opacity: 0,
+        depthTest: false,
+        depthWrite: false,
+        toneMapped: false,
+      });
+      materials.push(wandStickMat, wandTipMat);
+      const wandGroup = new THREE.Group();
+      wandGroup.position.set(0.92, 0.02, 0.72);
+      wandGroup.visible = false;
+      const wandStick = new THREE.Mesh(wandStickGeo, wandStickMat);
+      wandStick.position.y = 0.41;
+      wandStick.renderOrder = 8;
+      const wandTip = new THREE.Mesh(wandTipGeo, wandTipMat);
+      wandTip.position.y = 0.92;
+      wandTip.renderOrder = 9;
+      wandGroup.add(wandStick, wandTip);
+      root.add(wandGroup);
+
+      // --- Poof bursts: magic smoke + sparkles + flash ring at the edge where
+      // the companion rolls off or re-enters. A tiny pool keeps triggering flat.
+      const makePuffGeo = (count: number) => {
+        const pos = new Float32Array(count * 3);
+        const seeds = new Float32Array(count);
+        for (let i = 0; i < count; i++) {
+          const angle = (i / count) * Math.PI * 2 + Math.sin(i * 7.3) * 0.45;
+          const z = Math.cos(i * 4.7 + 1.2) * 0.7;
+          const planar = Math.sqrt(Math.max(0.1, 1 - z * z * 0.35));
+          pos[i * 3] = Math.cos(angle) * planar;
+          pos[i * 3 + 1] = Math.sin(angle) * planar * 0.82 + 0.25;
+          pos[i * 3 + 2] = z * 0.3;
+          seeds[i] = fract(Math.sin(i * 12.9898 + 3.11) * 43758.5453);
+        }
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+        geo.setAttribute("aSeed", new THREE.BufferAttribute(seeds, 1));
+        return geo;
+      };
+      const smokeGeo = makePuffGeo(12);
+      const sparkGeo = makePuffGeo(11);
+      const poofRingGeo = new THREE.RingGeometry(0.55, 1, 32);
+      geometries.push(smokeGeo, sparkGeo, poofRingGeo);
+
+      const POOF_DURATION = 0.72;
+      const poofBursts: Array<{
+        group: ThreeTypes.Group;
+        smokeMat: ThreeTypes.ShaderMaterial;
+        sparkMat: ThreeTypes.ShaderMaterial;
+        ring: ThreeTypes.Mesh;
+        ringMat: ThreeTypes.MeshBasicMaterial;
+        age: number;
+        active: boolean;
+      }> = [];
+      for (let i = 0; i < 4; i++) {
+        const group = new THREE.Group();
+        group.visible = false;
+        scene.add(group);
+        const smokeMat = new THREE.ShaderMaterial({
+          uniforms: {
+            uProgress: { value: 0 },
+            uPointSize: { value: 18 },
+            uSpread: { value: 44 },
+            uColor: { value: currentAccent.clone() },
+            uOpacity: { value: 0.9 },
+          },
+          vertexShader: PUFF_VERTEX,
+          fragmentShader: PUFF_FRAGMENT,
+          transparent: true,
+          depthTest: false,
+          depthWrite: false,
+        });
+        const sparkMat = new THREE.ShaderMaterial({
+          uniforms: {
+            uProgress: { value: 0 },
+            uPointSize: { value: 11 },
+            uSpread: { value: 58 },
+            uColor: { value: currentAccent.clone() },
+            uOpacity: { value: 1 },
+          },
+          vertexShader: PUFF_VERTEX,
+          fragmentShader: PUFF_FRAGMENT,
+          transparent: true,
+          depthTest: false,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+        });
+        const ringMat = new THREE.MeshBasicMaterial({
+          color: currentAccent.clone(),
+          transparent: true,
+          opacity: 0,
+          depthTest: false,
+          depthWrite: false,
+          toneMapped: false,
+          side: THREE.DoubleSide,
+          blending: THREE.AdditiveBlending,
+        });
+        materials.push(smokeMat, sparkMat, ringMat);
+        const smoke = new THREE.Points(smokeGeo, smokeMat);
+        smoke.frustumCulled = false;
+        smoke.renderOrder = 6;
+        const sparks = new THREE.Points(sparkGeo, sparkMat);
+        sparks.frustumCulled = false;
+        sparks.renderOrder = 7;
+        const ring = new THREE.Mesh(poofRingGeo, ringMat);
+        ring.renderOrder = 5;
+        group.add(ring, smoke, sparks);
+        poofBursts.push({ group, smokeMat, sparkMat, ring, ringMat, age: 0, active: false });
+      }
+
+      const spawnPoof = (side: -1 | 1, yScreen: number, width: number, height: number) => {
+        const burst =
+          poofBursts.find((candidate) => !candidate.active) ??
+          poofBursts.reduce((oldest, candidate) =>
+            candidate.age > oldest.age ? candidate : oldest
+          );
+        const edgeScreenX = side < 0 ? 14 : width - 14;
+        burst.group.position.set(edgeScreenX - width / 2, height / 2 - yScreen, 0);
+        burst.group.visible = true;
+        burst.active = true;
+        burst.age = 0;
+        const white = new THREE.Color(0xffffff);
+        (burst.smokeMat.uniforms.uColor.value as ThreeTypes.Color)
+          .copy(currentAccent)
+          .lerp(white, 0.55);
+        (burst.sparkMat.uniforms.uColor.value as ThreeTypes.Color)
+          .copy(currentAccent)
+          .lerp(white, 0.25);
+        (burst.ringMat.color as ThreeTypes.Color).copy(currentAccent).lerp(white, 0.2);
+      };
+
       // --- Viewport / size
       let vw = 1;
       let vh = 1;
       let basePx = 52;
       let pixelRatio = 1;
-      // Idle motion sleeps after a few seconds without input. Scrolling
-      // itself keeps waking the scene; once the reader settles, the object
-      // settles too (no endless auto-animation, no wasted GPU frames).
-      const IDLE_HOLD_MS = 3500;
-      let lastInteraction = performance.now();
-      let needsRender = true;
-      let wasIdleActive = true;
-      const markInteraction = () => {
-        lastInteraction = performance.now();
-      };
-
       const resize = () => {
         vw = Math.max(1, window.innerWidth);
         vh = Math.max(1, window.innerHeight);
@@ -622,11 +890,7 @@ export default function FlyingObjectLayer() {
         basePx = clamp(vw * 0.042, 40, 60);
       };
       resize();
-      const onResize = () => {
-        markInteraction();
-        needsRender = true;
-        resize();
-      };
+      const onResize = () => resize();
 
       // --- Pointer (subtle tilt/parallax; passive, desktop fine pointer only)
       let pointerX = 0;
@@ -634,13 +898,10 @@ export default function FlyingObjectLayer() {
       let pointerTargetX = 0;
       let pointerTargetY = 0;
       const onPointerMove = (event: PointerEvent) => {
-        markInteraction();
         pointerTargetX = (event.clientX / Math.max(1, vw)) * 2 - 1;
         pointerTargetY = -((event.clientY / Math.max(1, vh)) * 2 - 1);
       };
-      const onScrollActivity = () => markInteraction();
       window.addEventListener("pointermove", onPointerMove, { passive: true });
-      window.addEventListener("scroll", onScrollActivity, { passive: true });
 
       // --- Animation state
       let lastPhase: FlightPhase | null = null;
@@ -648,8 +909,16 @@ export default function FlyingObjectLayer() {
       let elapsed = 0;
       let appear = 0;
       let currentPose = 0;
+      let roamPresence = 0;
       let wasVisible = false;
       let raf = 0;
+      let blinkCountdown = 2.2;
+      let blinkPhase = 0;
+      let isBlinking = false;
+      let eyeLookX = 0;
+      let eyeLookY = 0;
+      let lastCrossLeg = -1;
+      let lastCrossU = 0;
 
       const applyPalette = (next: ScenePalette) => {
         palette = next;
@@ -660,7 +929,7 @@ export default function FlyingObjectLayer() {
         (arcMat.uniforms.uColor.value as ThreeTypes.Color).set(next.objectArc);
         (nodeMat.uniforms.uGlow.value as ThreeTypes.Color).set(next.objectHighlight);
         (haloMat.uniforms.uOpacity.value as number) = next.objectHaloStrength;
-        needsRender = true;
+        wandStickMat.color.set(next.objectArc);
       };
 
       const tick = (now: number) => {
@@ -670,19 +939,14 @@ export default function FlyingObjectLayer() {
         const dt = clamp((now - lastTime) / 1000, 0, 0.05);
         lastTime = now;
 
-        const idleActive = now - lastInteraction < IDLE_HOLD_MS;
-        if (idleActive) elapsed += dt;
-        if (!idleActive && wasIdleActive) needsRender = true;
-        wasIdleActive = idleActive;
+        // Continuous animation loop while the layer is mounted (desktop
+        // fine-pointer/no-reduced-motion only). Browsers pause RAF in hidden
+        // tabs, and dt is clamped so returning never jumps.
+        elapsed += dt;
 
         const isDark = document.documentElement.classList.contains("dark");
         const nextPalette = paletteFor(isDark);
         if (nextPalette !== palette) applyPalette(nextPalette);
-
-        // Fully settled and no input: skip DOM reads + GPU work entirely until
-        // the next scroll/pointer/resize wakes the loop (theme toggles set
-        // needsRender above).
-        if (!idleActive && !needsRender) return;
 
         const activeIndex = getActiveProjectIndex();
         const scrollY = window.scrollY;
@@ -723,19 +987,42 @@ export default function FlyingObjectLayer() {
           layer.dataset.phase = flight.phase;
         }
 
-        // Project accents/poses only apply while the object is docked at the
-        // Projects stage (and as it exits). Hero/travel always use accent 0,
-        // so scrolling back up from a later project never leaves a stray
-        // accent parked in the hero. Hues are generated at runtime from the
-        // live project count and loop after the full cycle.
-        const accentIndex = flight.phase === "hero" || flight.phase === "travel" ? 0 : activeIndex;
-        const accentHex = projectAccentHex(
-          isDark ? "dark" : "light",
-          accentIndex,
-          getProjectCount()
-        );
-        targetAccent.set(accentHex);
-        const targetRgb = hexToRgb(accentHex);
+        // After Projects the core becomes a roaming companion: it hops from
+        // gutter perch to gutter perch (alternating sides) with jumps and
+        // full backflips, staying visible for the rest of the home page.
+        const windows = getFlightWindows({
+          viewportH: vh,
+          projectsTopDoc: projectsRect.top + scrollY,
+          projectsBottomDoc: projectsRect.bottom + scrollY,
+        });
+        const roam =
+          flight.phase === "roam"
+            ? computeRoamPose({
+                scrollY,
+                roamStart: windows.roamStart,
+                viewportW: vw,
+                viewportH: vh,
+                dock: { x: flight.x, y: flight.y },
+                radius: 1.86 * basePx * flight.scale,
+                margin: OBJECT_EDGE_MARGIN,
+              })
+            : null;
+
+        // Project accents/poses apply while docked; hero/travel use accent 0;
+        // roaming cycles the shared 12-slot wheel per leap so each perch has
+        // its own colour personality. Index maps through accentHex(), matching
+        // the DOM accents on project rows/stage and other sections.
+        const accentIndex =
+          flight.phase === "hero" || flight.phase === "travel"
+            ? 0
+            : flight.phase === "project"
+              ? activeIndex
+              : roam
+                ? roam.leg
+                : 0;
+        const accentHexValue = accentHex(isDark ? "dark" : "light", accentIndex);
+        targetAccent.set(accentHexValue);
+        const targetRgb = hexToRgb(accentHexValue);
 
         // Smoothing: appear fade, pointer parallax, accent + per-project pose.
         const smooth = 1 - Math.exp(-dt * 3.5);
@@ -750,20 +1037,63 @@ export default function FlyingObjectLayer() {
         }
         const poseTarget = (accentIndex % 3) - 1;
         currentPose += (poseTarget - currentPose) * (1 - Math.exp(-dt * 4));
+        roamPresence += ((roam ? 1 : 0) - roamPresence) * (1 - Math.exp(-dt * 5));
+
+        // Trigger a magic poof each time the companion crosses an edge during
+        // a wrap leg (left exit / right entry, and vice versa). Poofs are
+        // time-animated after trigger so they play out smoothly even if the
+        // reader stops scrolling mid-burst.
+        if (roam && roam.crossing) {
+          if (lastCrossLeg !== roam.leg) {
+            lastCrossLeg = roam.leg;
+            lastCrossU = roam.u;
+          } else {
+            const u = roam.u;
+            const crossed = (threshold: number) =>
+              (lastCrossU < threshold && u >= threshold) ||
+              (lastCrossU > threshold && u <= threshold);
+            if (crossed(0.42)) {
+              spawnPoof(roam.side === 1 ? -1 : 1, roam.y, vw, vh);
+            }
+            if (crossed(0.58)) {
+              spawnPoof(roam.side, roam.y, vw, vh);
+            }
+            lastCrossU = u;
+          }
+        } else {
+          lastCrossLeg = -1;
+          lastCrossU = 0;
+        }
 
         const strength = flight.strength * appear;
 
         const objectRadius = 1.86 * basePx * flight.scale;
-        const cx = clamp(
-          flight.x,
-          objectRadius + OBJECT_EDGE_MARGIN,
-          Math.max(objectRadius + OBJECT_EDGE_MARGIN, vw - objectRadius - OBJECT_EDGE_MARGIN)
-        );
-        const cy = clamp(
-          flight.y,
-          objectRadius + OBJECT_EDGE_MARGIN,
-          Math.max(objectRadius + OBJECT_EDGE_MARGIN, vh - objectRadius - OBJECT_EDGE_MARGIN)
-        );
+        // A little perched breathing/sway while roaming; during leaps the
+        // hop already supplies the motion. Amplitude eases in/out with
+        // roamPresence so phase changes never snap.
+        const roamRest = roam ? 1 - roam.jump : 0;
+        const roamIdle = roamRest * roamPresence;
+        const bob = Math.sin(elapsed * 2.1) * Math.min(3.2, basePx * 0.055) * roamIdle;
+        const sway = Math.sin(elapsed * 1.25) * Math.min(2.4, basePx * 0.04) * roamIdle;
+        const targetX = (roam ? roam.x : flight.x) + sway;
+        const targetY = (roam ? roam.y : flight.y) + bob;
+        // Roam poses already know their safe perches and intentionally leave
+        // the viewport during edge wraps; clamping them would pin the core to
+        // the gutter instead of letting it roll off screen.
+        const cx = roam
+          ? targetX
+          : clamp(
+              targetX,
+              objectRadius + OBJECT_EDGE_MARGIN,
+              Math.max(objectRadius + OBJECT_EDGE_MARGIN, vw - objectRadius - OBJECT_EDGE_MARGIN)
+            );
+        const cy = roam
+          ? targetY
+          : clamp(
+              targetY,
+              objectRadius + OBJECT_EDGE_MARGIN,
+              Math.max(objectRadius + OBJECT_EDGE_MARGIN, vh - objectRadius - OBJECT_EDGE_MARGIN)
+            );
 
         // Feed the shared bridge + write our own canvas opacity.
         sceneVisual.x = cx / vw;
@@ -782,44 +1112,136 @@ export default function FlyingObjectLayer() {
             renderer.clear();
             wasVisible = false;
           }
-          needsRender = false;
           return;
         }
         wasVisible = true;
 
-        // Once the reader has been still for a few seconds the scene has
-        // settled (appear/accent/pose easing all finish inside the hold
-        // window), so skip further GPU draws until the next interaction.
-        if (!idleActive && !needsRender) return;
-
         // --- Object pose
-        if (idleActive) core.rotation.y += dt * 0.12;
+        const extraFlip = roam ? roam.flip : 0;
+        const jumpAmount = roam ? roam.jump : 0;
+        const faceTilt = 1 - 0.32 * roamPresence;
+        core.rotation.y += dt * 0.12;
         core.rotation.x = Math.sin(elapsed * 0.25) * 0.12 + currentPose * 0.08;
         cageGroup.rotation.set(
-          Math.sin(elapsed * 0.3) * 0.09 + currentPose * 0.05,
-          -elapsed * 0.14 + currentPose * 0.12,
-          elapsed * 0.06
+          Math.sin(elapsed * 0.3) * 0.09 + currentPose * 0.05 + extraFlip * 0.16,
+          -elapsed * 0.14 + currentPose * 0.12 + extraFlip * 0.32,
+          elapsed * 0.06 + extraFlip * 0.24
         );
         arcs.forEach((arc, i) => {
           arc.group.rotation.set(
             arc.baseRx + currentPose * (i === 0 ? 0.08 : -0.06) + pointerY * 0.06,
-            arc.baseRy + pointerX * 0.07,
-            arc.baseRz + elapsed * arc.speed + currentPose * arc.poseTilt
+            arc.baseRy + pointerX * 0.07 + extraFlip * 0.18,
+            arc.baseRz +
+              elapsed * arc.speed +
+              currentPose * arc.poseTilt +
+              extraFlip * (i === 0 ? 0.55 : -0.72)
           );
         });
         root.rotation.set(
-          pointerY * 0.14 + Math.sin(elapsed * 0.33) * 0.04,
-          pointerX * 0.2 + Math.sin(elapsed * 0.27) * 0.05,
-          Math.sin(elapsed * 0.22) * 0.035 + currentPose * 0.06
+          (pointerY * 0.14 + Math.sin(elapsed * 0.33) * 0.04) * faceTilt,
+          (pointerX * 0.2 + Math.sin(elapsed * 0.27) * 0.05) * faceTilt,
+          Math.sin(elapsed * 0.22) * 0.035 + currentPose * 0.06 + extraFlip
         );
 
+        // --- Wand: handed over shortly before a wrap, held through the exit /
+        // re-entry poofs, then lowered after landing.
+        const wandAmount =
+          roam && roam.crossing
+            ? Math.min(smoothstep(0.02, 0.14, roam.u), 1 - smoothstep(0.86, 0.98, roam.u))
+            : 0;
+        const wandVisible = wandAmount > 0.015;
+        wandGroup.visible = wandVisible;
+        if (wandVisible) {
+          wandGroup.scale.setScalar(0.55 + 0.45 * wandAmount);
+          wandGroup.rotation.set(
+            -0.1 + Math.sin(elapsed * 5.6) * 0.16 * wandAmount,
+            0.15 * wandAmount,
+            -0.55 + Math.sin(elapsed * 8.2) * 0.24 * wandAmount
+          );
+          wandStickMat.opacity = wandAmount;
+          wandTipMat.opacity = wandAmount;
+          wandTipMat.color.copy(currentAccent);
+        }
+
+        // --- Eyes: look toward the cursor (or the wand), blink regularly,
+        // widen mid-leap.
+        const objNdcX = (cx / vw) * 2 - 1;
+        const objNdcY = 1 - (cy / vh) * 2;
+        const relX = clamp(pointerTargetX - objNdcX, -1.5, 1.5);
+        const relY = clamp(pointerTargetY - objNdcY, -1.5, 1.5);
+        const lookTargetX =
+          clamp(relX * 0.95 + Math.sin(elapsed * 0.55) * 0.16, -1, 1) * 0.06 +
+          (roam ? roam.side * roam.jump * 0.018 : 0) +
+          wandAmount * 0.032;
+        const lookTargetY =
+          clamp(relY * 0.8 + Math.sin(elapsed * 0.43) * 0.12, -1, 1) * 0.05 + wandAmount * 0.01;
+        const lookEase = 1 - Math.exp(-dt * 10);
+        eyeLookX += (lookTargetX - eyeLookX) * lookEase;
+        eyeLookY += (lookTargetY - eyeLookY) * lookEase;
+
+        let blinkAmount = 0;
+        if (!isBlinking) {
+          blinkCountdown -= dt;
+          if (blinkCountdown <= 0) {
+            isBlinking = true;
+            blinkPhase = 0;
+          }
+        }
+        if (isBlinking) {
+          blinkPhase += dt / 0.16;
+          if (blinkPhase >= 1) {
+            isBlinking = false;
+            blinkPhase = 0;
+            blinkCountdown = 2.4 + Math.random() * 3.2;
+          } else {
+            blinkAmount = Math.sin(Math.PI * blinkPhase);
+          }
+        }
+
+        const eyeWide = 1 + jumpAmount * 0.14;
+        const eyeSquashY = eyeWide * (1 - 0.88 * blinkAmount);
+        const browLift = jumpAmount * 0.075 + (roam ? Math.sin(elapsed * 2.1) * 0.01 : 0);
+        const browTilt = jumpAmount * -0.1;
+        for (const eye of eyes) {
+          eye.pupil.position.x = eyeLookX;
+          eye.pupil.position.y = eyeLookY;
+          eye.eye.scale.set(eyeWide, eyeSquashY, 1);
+          eye.brow.position.y = eye.browBaseY + browLift - blinkAmount * 0.035;
+          eye.brow.rotation.z = eye.browBaseRot + browTilt * eye.side;
+        }
+
+        const stretch = jumpAmount * 0.07;
         const scale = basePx * flight.scale * (0.96 + 0.04 * appear);
         const worldX = cx - vw / 2;
         const worldY = vh / 2 - cy;
         root.position.set(worldX, worldY, 0);
-        root.scale.setScalar(scale);
+        root.scale.set(scale * (1 + stretch), scale * (1 - stretch * 0.55), scale);
         halo.position.set(worldX, worldY, -40);
-        halo.scale.setScalar(basePx * flight.scale * 3.0 * (0.85 + 0.15 * appear));
+        halo.scale.setScalar(
+          basePx * flight.scale * 3.0 * (0.85 + 0.15 * appear) * (1 + jumpAmount * 0.12)
+        );
+
+        // --- Poof burst playback
+        const poofBase = basePx * flight.scale;
+        for (const burst of poofBursts) {
+          if (!burst.active) continue;
+          burst.age += dt;
+          const progress = burst.age / POOF_DURATION;
+          if (progress >= 1) {
+            burst.active = false;
+            burst.group.visible = false;
+            continue;
+          }
+          const eased = 1 - Math.pow(1 - progress, 2);
+          (burst.smokeMat.uniforms.uProgress.value as number) = progress;
+          (burst.smokeMat.uniforms.uPointSize.value as number) = poofBase * 0.26 * pixelRatio;
+          (burst.smokeMat.uniforms.uSpread.value as number) = poofBase * 1.75;
+          (burst.sparkMat.uniforms.uProgress.value as number) = Math.min(1, progress * 1.3);
+          (burst.sparkMat.uniforms.uPointSize.value as number) = poofBase * 0.16 * pixelRatio;
+          (burst.sparkMat.uniforms.uSpread.value as number) = poofBase * 2.1;
+          burst.ring.scale.setScalar(poofBase * (0.3 + 0.9 * eased));
+          burst.ringMat.opacity = Math.sin(Math.PI * Math.min(1, progress * 1.9)) * 0.5;
+        }
 
         // --- Uniforms
         (coreMat.uniforms.uTime.value as number) = elapsed;
@@ -839,7 +1261,6 @@ export default function FlyingObjectLayer() {
         renderer.clear();
         renderer.render(haloScene, camera);
         renderer.render(scene, camera);
-        needsRender = false;
       };
 
       // --- Cleanup
@@ -847,7 +1268,6 @@ export default function FlyingObjectLayer() {
         cancelAnimationFrame(raf);
         window.removeEventListener("resize", onResize);
         window.removeEventListener("pointermove", onPointerMove);
-        window.removeEventListener("scroll", onScrollActivity);
         for (const geo of geometries) geo.dispose();
         for (const mat of materials) mat.dispose();
         renderer.dispose();

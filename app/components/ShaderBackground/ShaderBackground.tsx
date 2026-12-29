@@ -1,13 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import {
-  ACCENT_MAX_CYCLE,
-  SCENE_PALETTE,
-  hexToRgb,
-  projectAccentHex,
-  type Rgb,
-} from "../scene/scenePalette";
+import { SCENE_PALETTE, accentHex, hexToRgb, type Rgb } from "../scene/scenePalette";
 import { getAmbientAccentSlot, sceneVisual, subscribeAmbientAccent } from "../scene/sceneState";
 import "./ShaderBackground.scss";
 
@@ -441,7 +435,7 @@ export default function ShaderBackground() {
     const isDark = () => document.documentElement.classList.contains("dark");
     const getPalette = () => (isDark() ? SCENE_PALETTE.dark : SCENE_PALETTE.light);
     let darkTheme = isDark();
-    let restAccent: Rgb = hexToRgb(projectAccentHex(darkTheme ? "dark" : "light", 0, 1));
+    let restAccent: Rgb = hexToRgb(accentHex(darkTheme ? "dark" : "light", 0));
     // Smoothed ambient accent for blog routes; eases toward the active wheel
     // slot without ever being used while the home page's object layer is on.
     const ambientCurrent: Rgb = [...restAccent];
@@ -450,7 +444,7 @@ export default function ShaderBackground() {
     const applyPalette = () => {
       darkTheme = isDark();
       const p = getPalette();
-      restAccent = hexToRgb(projectAccentHex(darkTheme ? "dark" : "light", 0, 1));
+      restAccent = hexToRgb(accentHex(darkTheme ? "dark" : "light", 0));
       gl.uniform3f(uniforms.uColorA, p.a[0], p.a[1], p.a[2]);
       gl.uniform3f(uniforms.uColorB, p.b[0], p.b[1], p.b[2]);
       gl.uniform3f(uniforms.uColorC, p.c[0], p.c[1], p.c[2]);
@@ -522,7 +516,7 @@ export default function ShaderBackground() {
       const ambientSlot = getAmbientAccentSlot();
       const hasAmbient = !hasObject && ambientSlot !== null;
       const targetAccent = hasAmbient
-        ? hexToRgb(projectAccentHex(darkTheme ? "dark" : "light", ambientSlot, ACCENT_MAX_CYCLE))
+        ? hexToRgb(accentHex(darkTheme ? "dark" : "light", ambientSlot))
         : restAccent;
       ambientTarget = targetAccent;
       const accentEase = prefersReducedMotion ? 1 : 1 - Math.exp(-dt * 2);
