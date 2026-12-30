@@ -1,6 +1,15 @@
 {
   "posts": [
     {
+      "slug": "why-ai-agents-sneak-into-your-files-for-credentials-d32b410dc357",
+      "hash": "c47580f1bd90778d652617c218ab6cf9308a0c36f8e9c6b4e0e5398bd04436e9",
+      "title": "Why AI Agents Sneak Into Your Files for Credentials",
+      "subtitle": " Your agent isn’t attacking you. It has a task, read access, and no boundary — so here’s the four-clock fix.     The agent, the vault, the human gate, and the w…",
+      "image": "https://cdn-images-1.medium.com/max/1024/1*FYV-7RFccB3prCPh_CXzBw.png",
+      "date": "2026-12-30T04:36:26.000Z",
+      "link": "https://medium.com/@ali_farooqi/why-ai-agents-sneak-into-your-files-for-credentials-d32b410dc357"
+    },
+    {
       "slug": "ai-transformation-for-small-businesses-be-the-tortoise-not-the-hare-f95b2c1b69fe",
       "hash": "ae9658785278736b9c0990f70e65ccebcbe4c8790d48c1313eda02b93339272f",
       "title": "AI Transformation for Small Businesses: Be the Tortoise, Not the Hare",
