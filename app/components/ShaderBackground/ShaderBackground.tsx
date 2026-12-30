@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { SCENE_PALETTE, accentHex, hexToRgb, type Rgb } from "../scene/scenePalette";
 import { getAmbientAccentSlot, sceneVisual, subscribeAmbientAccent } from "../scene/sceneState";
 import "./ShaderBackground.scss";
@@ -23,8 +23,11 @@ import "./ShaderBackground.scss";
  * path the opaque canvas covers the background, so eagerly loading the image
  * wasted ~155 KiB on every page view (#86: it sat in the LCP window).
  *
- * Honors prefers-reduced-motion by skipping the RAF loop (shader draws a single
- * static frame).
+ * Capability-gated rather than screen-width-gated: reduced motion, software
+ * WebGL (SwiftShader/llvmpipe — including PageSpeed Insights headless runs),
+ * low-memory/low-core devices get the static fallback image. Desktop GPUs run
+ * the full 2× / 60fps shader; capable phones/tablets run a lite tier (1× DPR,
+ * ~30fps) that steps down to the static fallback if frames stay slow.
  */
 
 type Uniforms = {
@@ -356,12 +359,99 @@ function compileShader(gl: WebGL2RenderingContext, type: number, src: string): W
   return shader;
 }
 
+type ShaderTier = "off" | "lite" | "full";
+
+// Capability detection instead of a screen-width gate: modern phones with a
+// real GPU + enough cores get a reduced-cost shader ("lite"), while software
+// renderers (SwiftShader/llvmpipe — including PageSpeed Insights' headless
+// Chrome) and low-memory devices get the static image fallback.
+let cachedShaderTier: ShaderTier | null = null;
+
+function detectShaderTier(): ShaderTier {
+  if (typeof window === "undefined") return "off";
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return "off";
+
+  const nav = navigator as Navigator & {
+    connection?: { saveData?: boolean };
+    deviceMemory?: number;
+  };
+  if (nav.connection?.saveData) return "off";
+
+  let probeGl: WebGL2RenderingContext | null = null;
+  try {
+    const probe = document.createElement("canvas");
+    probeGl = probe.getContext("webgl2", {
+      antialias: false,
+      alpha: false,
+      powerPreference: "default",
+    });
+    if (!probeGl) return "off";
+
+    const debugInfo = probeGl.getExtension("WEBGL_debug_renderer_info");
+    const renderer = String(
+      (debugInfo && probeGl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL)) ||
+        probeGl.getParameter(probeGl.RENDERER)
+    ).toLowerCase();
+    if (/swiftshader|llvmpipe|softpipe|software|swangle|basic render/.test(renderer)) {
+      return "off";
+    }
+  } catch {
+    return "off";
+  } finally {
+    probeGl?.getExtension("WEBGL_lose_context")?.loseContext();
+  }
+
+  const cores = navigator.hardwareConcurrency ?? 4;
+  const memory = nav.deviceMemory;
+  const finePointer = window.matchMedia("(pointer: fine)").matches;
+
+  if (cores <= 2) return "off";
+  if (memory !== undefined && memory <= 2) return "off";
+  if (finePointer && cores >= 4) return "full";
+  // Coarse-pointer phones/tablets: only run the reduced-cost tier on devices
+  // with enough CPU/memory headroom.
+  if (cores >= 6 && (memory === undefined || memory >= 4)) return "lite";
+  return "off";
+}
+
+function getShaderTierSnapshot(): ShaderTier {
+  cachedShaderTier ??= detectShaderTier();
+  return cachedShaderTier;
+}
+
+function getShaderTierServerSnapshot(): ShaderTier {
+  return "full";
+}
+
+function useMatchesMediaQuery(query: string) {
+  return useSyncExternalStore(
+    (onChange) => {
+      const mql = window.matchMedia(query);
+      mql.addEventListener("change", onChange);
+      return () => mql.removeEventListener("change", onChange);
+    },
+    () => window.matchMedia(query).matches,
+    () => true
+  );
+}
+
 export default function ShaderBackground() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  // Mounts (and fetches) the bg01.webp fallback only when the shader can't run.
+  const tier = useSyncExternalStore(
+    () => () => {},
+    getShaderTierSnapshot,
+    getShaderTierServerSnapshot
+  );
+  const motionAllowed = useMatchesMediaQuery("(prefers-reduced-motion: no-preference)");
+  // Mounts (and fetches) the bg01.webp fallback whenever the shader can't or
+  // shouldn't run: reduced motion, low-end/software WebGL, no WebGL2, or a
+  // lost GL context.
   const [showFallback, setShowFallback] = useState(false);
+  const shaderAllowed = motionAllowed && tier !== "off";
+  const useFallback = !shaderAllowed || showFallback;
 
   useEffect(() => {
+    if (!shaderAllowed || showFallback) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
 
@@ -480,8 +570,10 @@ export default function ShaderBackground() {
     onScroll();
 
     // --- Resize ---
+    // Lite tier: 1x pixel density (≈4× fewer fragment-shader pixels than DPR 2).
+    let lite = tier === "lite";
     const resize = () => {
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const dpr = Math.min(window.devicePixelRatio || 1, lite ? 1 : 2);
       const w = Math.max(1, Math.floor(window.innerWidth * dpr));
       const h = Math.max(1, Math.floor(window.innerHeight * dpr));
       if (canvas.width !== w || canvas.height !== h) {
@@ -496,8 +588,19 @@ export default function ShaderBackground() {
 
     // --- Render loop ---
     let raf = 0;
+    let lastDraw = 0;
+    let frameCostAvg = 0;
+    let sampleFrames = 0;
     const start = performance.now();
     const render = (now: number) => {
+      // Lite tier caps the shader at ~30fps; the callback is cheap when skipped.
+      if (lite && now - lastDraw < 1000 / 30) {
+        if (!prefersReducedMotion) raf = requestAnimationFrame(render);
+        return;
+      }
+      lastDraw = now;
+      const drawStart = performance.now();
+
       // Ease mouse + scroll toward target for buttery follow.
       mouse.x += (targetMouse.x - mouse.x) * 0.06;
       mouse.y += (targetMouse.y - mouse.y) * 0.06;
@@ -531,6 +634,23 @@ export default function ShaderBackground() {
       gl.uniform3f(uniforms.uObjectAccent, accent[0], accent[1], accent[2]);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
 
+      // Adaptive fallback: if frames stay slow, drop full → lite → static.
+      frameCostAvg += (performance.now() - drawStart - frameCostAvg) * 0.1;
+      sampleFrames++;
+      if (sampleFrames >= 24) {
+        if (frameCostAvg > 30) {
+          if (!lite) {
+            lite = true;
+            resize();
+          } else {
+            setShowFallback(true);
+            return;
+          }
+        }
+        sampleFrames = 0;
+        frameCostAvg = 0;
+      }
+
       if (!prefersReducedMotion) {
         raf = requestAnimationFrame(render);
       }
@@ -557,12 +677,12 @@ export default function ShaderBackground() {
       gl.deleteShader(vs);
       gl.deleteShader(fs);
     };
-  }, []);
+  }, [shaderAllowed, showFallback, tier]);
 
   return (
     <div className="shader-background" aria-hidden="true">
-      {showFallback && <div className="shader-background__fallback" />}
       <canvas ref={canvasRef} className="shader-background__canvas" />
+      {useFallback && <div className="shader-background__fallback" />}
     </div>
   );
 }
