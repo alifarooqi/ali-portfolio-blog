@@ -41,6 +41,17 @@ const sameAsProfiles = CommonConfig.social
   .filter((s) => /^https?:\/\//.test(s.link))
   .map((s) => s.link);
 
+const personJsonLd = JSON.stringify({
+  "@context": "https://schema.org",
+  "@type": "Person",
+  "@id": `${baseUrl}/#person`,
+  name: CommonConfig.name,
+  jobTitle: CommonConfig.role,
+  description: CommonConfig.role,
+  url: baseUrl,
+  ...(sameAsProfiles.length > 0 ? { sameAs: sameAsProfiles } : {}),
+});
+
 // Layout Metadata
 export const metadata: Metadata = {
   metadataBase: new URL(baseUrl),
@@ -85,17 +96,6 @@ export const metadata: Metadata = {
       "max-snippet": -1,
     },
   },
-  other: {
-    // Schema.org Structured Data
-    "script:ld+json": JSON.stringify({
-      "@context": "https://schema.org",
-      "@type": "Person",
-      name: CommonConfig.name,
-      description: CommonConfig.role,
-      url: baseUrl,
-      ...(sameAsProfiles.length > 0 ? { sameAs: sameAsProfiles } : {}),
-    }),
-  },
   icons: {
     icon: [
       { url: "/favicon.ico" },
@@ -129,6 +129,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en" className={clsx(varelaRound.variable, bricolageGrotesque.variable)}>
       <head>
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: personJsonLd }}
+        />
         <ThemeInitializerScript />
         <SoundInitializerScript />
       </head>
