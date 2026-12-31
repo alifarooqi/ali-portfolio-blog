@@ -37,9 +37,9 @@
   &__fallback {
     position: absolute;
     inset: 0;
-    // Single committed image serves as the no-WebGL / context-lost fallback.
-    // Only mounted when the shader can't run, so bg01.webp is not fetched on
-    // the normal load path (see ShaderBackground.tsx).
+    // Single committed image serves as the reduced-motion, low-end/software
+    // WebGL and context-lost fallback. Only mounted when the shader isn't
+    // running, so bg01.webp is not fetched on the shader path.
     background-image: url("/images/bg01.webp");
     background-repeat: no-repeat;
     background-position: center;
