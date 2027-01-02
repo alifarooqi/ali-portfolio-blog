@@ -116,6 +116,16 @@ TypeScript path alias `@/*` -> `./*`. Both `@/...` and relative imports appear i
 - Vendored third-party agent skills live under `.agents/skills/` (Emil Kowalski's selected skills + Taste Skill) and `.opencode/` (Impeccable skill + `/impeccable` command, engine scripts). `eslint.config.mjs` ignores both trees (their scripts are not app code); `skills-lock.json` pins the `.agents/skills` installs. README has the credits/thanks section — update it if the skill set changes.
 - `Menu`'s `(max-width: 768px)` flag uses `useSyncExternalStore` with a `false` server snapshot (same shape as `useIsDarkMode`/`useIsMuted`). Don't initialize it synchronously from `window.matchMedia` during render — that hydrates a different layout at ≤768px.
 
+## Visual & asset work
+
+- When asked to transform an image, deliver the transformed image, not a code reimplementation. A CSS/SVG/Canvas/WebGL rebuild is a different deliverable and needs explicit approval.
+- Load the relevant skill before starting. For generating or editing images, logos, OG art, or avatars, load `agy-image` (when installed) and use it for the raster edit. For UI/design work, load `impeccable`, `frontend-design`, or `design-taste-frontend`; for pre-PR review, use `code-review`. Do not call generic image tools or default to code when a design skill applies.
+- If a required tool or model fails (invalid key, unavailable model, blocked API), stop and report it. Never silently swap the deliverable — image → code, design → implementation, real asset → placeholder — without asking.
+- Do not add routes, demos, components, dependencies, or test harnesses the user did not ask for. When scope is ambiguous, ask before implementing.
+- Only commit, push, or open a PR when the user asks for it or has approved the result. For visual work, show a rendered draft (plus small-size and dark/light variants) before asking for approval.
+- Passing tests, lint, and typecheck are not design approval. Compare the rendered result side by side with the reference and report what was visually checked. For raster assets, inspect the actual output file.
+- In the final summary, state clearly what was delivered and what remains unverified. Do not call a task complete when the primary deliverable was not produced.
+
 ## Workflow
 
 - To validate local code and create a GitHub Pull Request, use the `create-pr` skill.
