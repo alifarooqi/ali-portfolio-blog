@@ -91,7 +91,7 @@ const CommonConfig: CommonConfigType = {
   role: "Software Engineer",
   location: "Hong Kong · China · Greater Bay Area",
 
-  heroImage: "/images/faceshot.webp",
+  heroImage: "/images/hero/hero-option-07.webp",
   heroImageAlt: "Ali Farooqi portrait",
 
   signature,
@@ -104,7 +104,7 @@ const CommonConfig: CommonConfigType = {
     "Tech Enthusiast",
   ],
 
-  avatarImage: "/images/ali-avatar.webp",
+  avatarImage: "/images/hero/hero-option-07-avatar.webp",
   avatarImageAlt: "Ali Farooqi",
   writerBio:
     "Ali is a software engineer based in Hong Kong who builds cloud-powered, high-performance web apps. He writes about React, Next.js, DevOps, SEO, and building modern portfolios that scale. When not coding, he's probably hiking mountains or testing new cloud infra ideas.",
