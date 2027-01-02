@@ -1,0 +1,52 @@
+// Glassmorphic Poly — animated Clippy-style portfolio mascot.
+// The canvas paints its own backdrop tile when `backdrop` is on; the CSS only
+// sizes the square, provides a first-paint tile colour (so hydrated canvases
+// never flash), and keeps the element out of the pointer path.
+
+.gpoly {
+  position: relative;
+  display: inline-block;
+  width: var(--gpoly-size, 64px);
+  max-width: 100%;
+  aspect-ratio: 1 / 1;
+  vertical-align: middle;
+  line-height: 0;
+  border-radius: 21.5%;
+  contain: layout paint;
+
+  &__canvas {
+    position: absolute;
+    inset: 0;
+    display: block;
+    width: 100%;
+    height: 100%;
+    border-radius: inherit;
+    pointer-events: none;
+  }
+
+  &--backdrop.gpoly--dark {
+    background:
+      radial-gradient(circle at 50% 54%, rgba(42, 140, 255, 0.28), transparent 62%),
+      linear-gradient(135deg, #12263f, #060d1a);
+  }
+
+  &--backdrop.gpoly--light {
+    background:
+      radial-gradient(circle at 50% 54%, rgba(92, 170, 255, 0.2), transparent 62%),
+      linear-gradient(135deg, #f7faff, #e6effc);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  // With reduced motion the component draws a single static frame; the
+  // backdrop colour still matches so there is no flash before that paint.
+  .gpoly__canvas {
+    transition: none !important;
+  }
+}
+
+@media print {
+  .gpoly {
+    break-inside: avoid;
+  }
+}
