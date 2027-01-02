@@ -20,6 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Hero and About-the-Writer avatar refreshed with a studio-formal portrait and a matching rounded-bottom avatar (`public/images/hero/hero-option-02.webp` and `hero-option-02-avatar.webp`); the previous casual hero cutout and avatar were removed.
 - Projects layout fits real portrait covers and short laptop viewports: the sticky stage and mobile/tablet cards follow each project's optional `coverAspectRatio` (`--project-cover-ratio`, default `4 / 3`) instead of cropping to fixed 16/10, 16/9 and 4/3 frames; the flying neural core now parks in the top-left corner beside the stage (in the upper reading half), scaled to clear the cover stage; and the stage top offset / viewport-height cap keep the chapter rail above the fold at 1280×720.
 - `scrollToSection` now delegates to a shared `scrollToElementCentered` helper (used by the Projects chapter rail too); reduced-motion users get instant scrolling instead of smooth.
 - `three` added as a runtime dependency, imported dynamically only by the desktop-only home scene layer so it stays out of the initial home/blog bundle; `ShaderBackground` consumes a tiny shared scene state (`app/components/scene/sceneState.ts`) for object position + accent.
